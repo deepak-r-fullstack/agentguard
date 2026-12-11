@@ -46,6 +46,12 @@ try {
     const dir = "checks/screenshots/" + name;
     await mkdir(dir, { recursive: true });
     await page.goto(url + "/walkthrough");
+    // The landing page (shown while signed out): the promise, the demo accounts and no sideways scrolling.
+    await page.getByRole("heading", { level: 1, name: /Let AI agents work/ }).waitFor();
+    await page.getByRole("button", { name: /Karan Shah, Manager/ }).waitFor();
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Landing page: no sideways overflow");
+    await page.screenshot({ path: dir + "/landing.png" });
+    await page.screenshot({ path: dir + "/landing-full.png", fullPage: true });
     await page.getByRole("button", { name: /Karan Shah, Manager/ }).click();
     await page.getByRole("heading", { name: "Approve it. Inspect it. Undo it." }).waitFor();
     await page.getByRole("button", { name: "Prepare my booking" }).click();
