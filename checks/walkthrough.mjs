@@ -50,6 +50,10 @@ try {
     await page.getByRole("heading", { level: 1, name: /Let AI agents work/ }).waitFor();
     await page.getByRole("button", { name: /Karan Shah, Manager/ }).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), "Landing page: no sideways overflow");
+    // On a computer the demo accounts sit beside the story, in the first screen; on a phone they fit the width.
+    const demoBox = await page.getByRole("button", { name: /Karan Shah, Manager/ }).boundingBox();
+    if (name === "desktop") assert.ok(demoBox.x > viewport.width / 2 && demoBox.y + demoBox.height <= viewport.height, "Landing page: demo accounts in view");
+    else assert.ok(demoBox.x >= 0 && demoBox.x + demoBox.width <= viewport.width, "Landing page: demo accounts fit a phone");
     await page.screenshot({ path: dir + "/landing.png" });
     await page.screenshot({ path: dir + "/landing-full.png", fullPage: true });
     await page.getByRole("button", { name: /Karan Shah, Manager/ }).click();
