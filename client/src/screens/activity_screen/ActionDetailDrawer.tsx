@@ -143,7 +143,8 @@ export const ActionDetailDrawer = ({
                   <span className="absolute -left-[25px] top-1.5 h-2 w-2 rounded-full bg-brand" aria-hidden />
                   <p className="text-sm">{event.summary}</p>
                   <p className="mt-0.5 text-xs text-ink-faint">
-                    {ACTOR_LABEL[event.actor.type]}: {event.actor.name}, {formatDateTime(event.createdAt)}
+                    {/* System events are AgentGuard itself: show "AgentGuard", not "AgentGuard: AgentGuard". */}
+                    {event.actor.type === "system" ? ACTOR_LABEL.system : `${ACTOR_LABEL[event.actor.type]}: ${event.actor.name}`}, {formatDateTime(event.createdAt)}
                   </p>
                 </li>
               ))}
