@@ -26,8 +26,9 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Check guided booking workflow on desktop and phone
         run: node checks/walkthrough.mjs
+      # Kept on every run, so the landing page and each step can be looked at on desktop and phone.
       - name: Save browser evidence
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: walkthrough-screenshots

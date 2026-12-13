@@ -1,10 +1,10 @@
 import { FormEvent, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { ShieldCheck } from "lucide-react";
 import { DisplayButton, DisplayError } from "components/display_components";
 import { authService } from "utils/services/api_services/agentguard_service";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
 import { useAuthStore } from "utils/store/authStore";
+import { IntroDetails, IntroHero } from "./ProductIntro";
 
 const DEMO_PASSWORD = "Demo@1234";
 
@@ -73,68 +73,73 @@ export const LoginScreen = () => {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
-      <div className="w-full max-w-md">
-        <div className="mb-8 flex items-center gap-2">
-          <ShieldCheck className="h-7 w-7 text-brand" aria-hidden />
-          <span className="text-xl font-semibold tracking-tight">AgentGuard</span>
+    // Phone: the story's top, then the sign-in card, then the rest of the story.
+    // Computer: the story fills a dark panel on the left and the sign-in card stays in view on the right.
+    <div className="min-h-screen lg:grid lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+      <div className="bg-night lg:col-start-1 lg:row-start-1">
+        <IntroHero />
+      </div>
+
+      <div className="px-4 py-10 sm:px-8 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:px-10 lg:py-12">
+        <div id="try-the-demo" className="mx-auto w-full max-w-md scroll-mt-6 lg:sticky lg:top-8">
+          <section className="rounded-xl border border-line bg-sheet p-5 shadow-lg sm:p-6">
+            <h2 className="font-serif text-2xl">Try the demo</h2>
+            <p className="mt-1 text-sm text-ink-soft">No sign-up. Pick a person to sign in as, and see what they can do.</p>
+            <h3 className="mt-5 text-base font-semibold">Acme Travels</h3>
+            {renderAccounts(DEMO_ACCOUNTS)}
+            <h3 className="mt-5 text-base font-semibold">Sunrise Home Care, with ShiftPilot</h3>
+            <p className="mt-1 text-sm text-ink-soft">
+              Schedule plans from the ShiftPilot scheduling assistant arrive here to be approved and undone.
+            </p>
+            {renderAccounts(SUNRISE_ACCOUNTS)}
+          </section>
+
+          <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-sheet p-5 sm:p-6" noValidate>
+            <h2 className="text-base font-semibold">Or sign in with email</h2>
+            <div>
+              <label htmlFor="email" className="field-label">
+                Email
+              </label>
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                className="field-input"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                required
+              />
+            </div>
+            <div>
+              <label htmlFor="password" className="field-label">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                autoComplete="current-password"
+                className="field-input"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </div>
+            {error && <DisplayError message={error} />}
+            <DisplayButton
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={loadingEmail === email && Boolean(email)}
+              disabled={!email || !password}
+            >
+              Sign in
+            </DisplayButton>
+          </form>
         </div>
-        <h1 className="font-serif text-3xl">Let AI agents work, with a person in charge.</h1>
-        <p className="mt-2 text-ink-soft">
-          Every action an agent takes is checked against your rules, approved by a person when it matters, recorded, and can be undone.
-        </p>
+      </div>
 
-        <section className="mt-8 rounded-lg border border-line bg-sheet p-5">
-          <h2 className="text-base font-semibold">Try the demo as</h2>
-          {renderAccounts(DEMO_ACCOUNTS)}
-          <h2 className="mt-5 text-base font-semibold">Sunrise Home Care, with ShiftPilot</h2>
-          <p className="mt-1 text-sm text-ink-soft">
-            Schedule plans from the ShiftPilot scheduling assistant arrive here to be approved and undone.
-          </p>
-          {renderAccounts(SUNRISE_ACCOUNTS)}
-        </section>
-
-        <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-3" noValidate>
-          <h2 className="text-base font-semibold">Or sign in with email</h2>
-          <div>
-            <label htmlFor="email" className="field-label">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="email"
-              className="field-input"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-            />
-          </div>
-          <div>
-            <label htmlFor="password" className="field-label">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              autoComplete="current-password"
-              className="field-input"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-          </div>
-          {error && <DisplayError message={error} />}
-          <DisplayButton
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={loadingEmail === email && Boolean(email)}
-            disabled={!email || !password}
-          >
-            Sign in
-          </DisplayButton>
-        </form>
+      <div className="bg-night lg:col-start-1 lg:row-start-2">
+        <IntroDetails />
       </div>
     </div>
   );

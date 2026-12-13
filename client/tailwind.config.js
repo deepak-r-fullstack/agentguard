@@ -10,6 +10,9 @@ export default {
         ink: { DEFAULT: "#1B2433", soft: "#4A5568", faint: "#7A8597" },
         line: "#DDE2E9",
         brand: { DEFAULT: "#0F4C5C", dark: "#0A3742", tint: "#E3EEF0" },
+        // The landing page's dark panel and its one bright accent (AAA contrast on night).
+        night: { DEFAULT: "#082B33", soft: "#0E3A45", line: "#1F5260" },
+        glow: "#7FE3D0",
         done: { DEFAULT: "#1F7A4D", tint: "#E4F2EA" },
         waiting: { DEFAULT: "#B26A00", tint: "#FDF1DC" },
         refused: { DEFAULT: "#B42318", tint: "#FBE6E4" },
