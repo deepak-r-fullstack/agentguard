@@ -69,6 +69,20 @@ export interface AgentAction {
   timeline?: TimelineEvent[];
 }
 
+export interface HomeSummary {
+  waiting: { count: number; items: AgentAction[] };
+  blockedToday: { count: number; items: AgentAction[] };
+  undoable: { count: number; days: number; items: AgentAction[] };
+  pausedAgents: string[];
+}
+
+// What happened to each action of a group undo.
+export interface UndoGroupResult {
+  undone: number;
+  notUndone: number;
+  items: { id: string; summary: string; undone: boolean; reason: string }[];
+}
+
 export type ConditionOperator = "eq" | "neq" | "gt" | "gte" | "lt" | "lte" | "in" | "nin";
 
 export interface PolicyCondition {

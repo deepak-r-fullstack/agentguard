@@ -12,12 +12,14 @@ import {
   CompanyData,
   Connections,
   GuidedRecordingStatus,
+  HomeSummary,
   Policy,
   PolicyInput,
   RuleDraft,
   RuleTestResult,
   SessionUser,
   TeamMember,
+  UndoGroupResult,
   UserRole,
 } from "utils/types";
 
@@ -37,10 +39,12 @@ export const actionService = {
   list: (filters: { status?: string; action?: string } = {}) =>
     unwrap<AgentAction[]>(apiClient.get("/actions", { params: filters })),
   get: (id: string) => unwrap<AgentAction>(apiClient.get(`/actions/${id}`)),
+  home: (since: string) => unwrap<HomeSummary>(apiClient.get("/home", { params: { since } })),
   stats: () => unwrap<{ pendingApprovals: number }>(apiClient.get("/actions/stats")),
   approve: (id: string) => unwrap<AgentAction>(apiClient.post(`/actions/${id}/approve`)),
   reject: (id: string, note = "") => unwrap<AgentAction>(apiClient.post(`/actions/${id}/reject`, { note })),
   undo: (id: string) => unwrap<AgentAction>(apiClient.post(`/actions/${id}/undo`)),
+  undoGroup: (actionIds: string[]) => unwrap<UndoGroupResult>(apiClient.post("/actions/undo-group", { actionIds })),
 };
 
 export const policyService = {

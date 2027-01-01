@@ -52,6 +52,7 @@ export const AUDIT_EVENT_TYPES = [
   "action_undone",
   "action_expired",
   "undo_failed",
+  "group_undone",
   "policy_created",
   "policy_updated",
   "policy_deleted",

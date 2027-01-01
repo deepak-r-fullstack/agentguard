@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Lock, RotateCcw } from "lucide-react";
+import { ListChecks, Lock, RotateCcw } from "lucide-react";
 import {
   DisplayButton,
   DisplayEmptyState,
@@ -9,13 +9,14 @@ import {
   DisplayPageHeader,
   DisplayStatusBadge,
 } from "components/display_components";
-import { useActionDecision, useActions } from "utils/hooks/useAgentGuardQueries";
+import { useActionDecision, useActions, useUndoGroup } from "utils/hooks/useAgentGuardQueries";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
 import { formatDateTime } from "utils/helper_functions/format";
 import { useAuthStore } from "utils/store/authStore";
 import { showToast } from "utils/store/toastStore";
-import { AgentAction } from "utils/types";
+import { AgentAction, UndoGroupResult } from "utils/types";
 import { ActionDetailDrawer } from "./ActionDetailDrawer";
+import { GroupUndoBar, GroupUndoResult, MAX_GROUP_UNDO } from "./GroupUndo";
 
 const FILTERS = [
   { label: "Everything", status: undefined },
@@ -60,12 +61,44 @@ const UndoButton = ({ item }: { item: AgentAction }) => {
 
 export const ActivityScreen = () => {
   const user = useAuthStore((state) => state.user);
-  const [status, setStatus] = useState<string | undefined>(undefined);
   // The open action lives in the address (/activity?action=<id>), so a link opens it and Back closes it.
   const [searchParams, setSearchParams] = useSearchParams();
   const openId = searchParams.get("action");
+  // So does the filter (/activity?show=done), so Home can link to it. An unknown one shows everything.
+  const status = FILTERS.find((filter) => filter.status && filter.status === searchParams.get("show"))?.status;
   const { data, isLoading, error, refetch } = useActions(status ? { status } : {});
   const canUndo = user?.role === "admin" || user?.role === "manager";
+
+  // Picking several actions to undo together. Only what is on the screen and can still be undone counts as picked.
+  const undoGroup = useUndoGroup();
+  const [picking, setPicking] = useState(false);
+  const [pickedIds, setPickedIds] = useState<string[]>([]);
+  const [groupResult, setGroupResult] = useState<UndoGroupResult | null>(null);
+  const selectable = (data || []).filter((item) => item.canUndo);
+  const picked = selectable.filter((item) => pickedIds.includes(item.id)).map((item) => item.id);
+
+  const startPicking = (on: boolean) => {
+    setPicking(on);
+    setPickedIds([]);
+    setGroupResult(null);
+  };
+  const togglePick = (id: string) => setPickedIds(picked.includes(id) ? picked.filter((pickedId) => pickedId !== id) : [...picked, id]);
+  const undoPicked = () =>
+    undoGroup.mutate(picked, {
+      onSuccess: (response) => {
+        startPicking(false);
+        setGroupResult(response.data);
+        window.scrollTo({ top: 0 });
+      },
+    });
+
+  const showStatus = (next?: string) =>
+    setSearchParams((current) => {
+      const params = new URLSearchParams(current);
+      if (next) params.set("show", next);
+      else params.delete("show");
+      return params;
+    });
 
   const openAction = (id: string) =>
     setSearchParams((current) => {
@@ -98,7 +131,16 @@ export const ActivityScreen = () => {
       <DisplayPageHeader
         title="Activity"
         description="Everything agents asked to do, newest first. Open a row to see who decided what, and undo changes that went wrong."
+        actions={
+          canUndo &&
+          !picking && (
+            <DisplayButton icon={<ListChecks className="h-4 w-4" aria-hidden />} onClick={() => startPicking(true)}>
+              Undo several
+            </DisplayButton>
+          )
+        }
       />
+      {groupResult && <GroupUndoResult result={groupResult} onClose={() => setGroupResult(null)} />}
 
       <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Show">
         {FILTERS.map((filter) => {
@@ -108,7 +150,7 @@ export const ActivityScreen = () => {
               key={filter.label}
               type="button"
               aria-pressed={active}
-              onClick={() => setStatus(filter.status)}
+              onClick={() => showStatus(filter.status)}
               className={`rounded-full border px-3 py-1 text-sm transition-colors ${
                 active ? "border-brand bg-brand text-white" : "border-line bg-sheet text-ink-soft hover:border-ink-faint"
               }`}
@@ -118,6 +160,17 @@ export const ActivityScreen = () => {
           );
         })}
       </div>
+
+      {picking && data && (
+        <GroupUndoBar
+          selectable={selectable}
+          selectedCount={picked.length}
+          busy={undoGroup.isPending}
+          onSelect={setPickedIds}
+          onUndo={undoPicked}
+          onCancel={() => startPicking(false)}
+        />
+      )}
 
       {isLoading && <DisplayLoading label="Loading activity" />}
       {error && <DisplayError message={getErrorMessage(error)} onRetry={() => refetch()} />}
@@ -134,6 +187,19 @@ export const ActivityScreen = () => {
         <ul className="divide-y divide-line overflow-hidden rounded-lg border border-line bg-sheet">
           {data.map((item) => (
             <li key={item.id} className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center">
+              {picking && item.canUndo && (
+                <label className="inline-flex cursor-pointer items-center gap-2 text-sm font-medium sm:p-2">
+                  <input
+                    type="checkbox"
+                    className="h-5 w-5 accent-brand"
+                    checked={picked.includes(item.id)}
+                    disabled={undoGroup.isPending || (picked.length >= MAX_GROUP_UNDO && !picked.includes(item.id))}
+                    onChange={() => togglePick(item.id)}
+                    aria-label={`Select: ${item.summary}`}
+                  />
+                  <span className="sm:hidden">Select</span>
+                </label>
+              )}
               <button
                 type="button"
                 onClick={() => openAction(item.id)}
@@ -156,7 +222,7 @@ export const ActivityScreen = () => {
               </button>
               <div className="flex shrink-0 items-center gap-3">
                 <DisplayStatusBadge status={item.status} />
-                {canUndo && item.canUndo && <UndoButton item={item} />}
+                {canUndo && !picking && item.canUndo && <UndoButton item={item} />}
                 {item.status === "done" && item.irreversible && (
                   <span className="inline-flex items-center gap-1 text-xs text-ink-faint" title="This action cannot be undone">
                     <Lock className="h-3.5 w-3.5" aria-hidden /> Permanent
