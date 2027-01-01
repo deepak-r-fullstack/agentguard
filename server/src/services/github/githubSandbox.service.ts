@@ -93,6 +93,7 @@ export const githubSandboxAction: ActionDefinition<Params, Snapshot> = {
   ruleFields: [{ path: "facts.issueNumber", label: "Issue number", type: "number" }],
   moneyFields: { facts: [], result: [] },
   exampleParams: { issueNumber: 1 },
+  inputFields: [{ name: "issueNumber", label: "Issue number", type: "number", min: 1, max: 2147483647 }],
   async prepare(params, ctx) {
     await assertSandbox(ctx);
     const issue = await readIssue(params.issueNumber);

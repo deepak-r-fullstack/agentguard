@@ -18,5 +18,8 @@ const agentSchema = new Schema(
   { timestamps: true }
 );
 
+// People tell agents apart by name, and rules can use it, so a company has each name once ("Chat Bot" = "chat bot").
+agentSchema.index({ workspaceId: 1, name: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
+
 export type AgentDoc = InferSchemaType<typeof agentSchema> & { _id: Types.ObjectId };
 export const Agent = model("Agent", agentSchema);

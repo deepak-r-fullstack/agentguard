@@ -251,6 +251,16 @@ export function useResetDemo() {
   });
 }
 
+// The screen shows the new key, so there is no toast when it works.
+export function useAddAgent() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: agentService.add,
+    onSuccess: () => ["agents", "audit"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] })),
+    onError: (error) => showToast(getErrorMessage(error), "error"),
+  });
+}
+
 export function useRotateAgentKey() {
   const queryClient = useQueryClient();
   return useMutation({

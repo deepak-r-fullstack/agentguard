@@ -144,6 +144,7 @@ router.put(
 
 // ---------- people: agent keys ----------
 router.get("/agents", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.getAgents));
+router.post("/agents", authenticateUser, authorizeRoles("admin"), validateRequest(agentsController.addAgentSchema), asyncHandler(agentsController.add));
 router.post("/agents/:id/rotate-key", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.rotateKey));
 router.post("/agents/:id/pause", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.pause));
 router.post("/agents/:id/resume", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.resume));

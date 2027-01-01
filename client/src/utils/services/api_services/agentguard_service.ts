@@ -74,6 +74,7 @@ export const settingsService = {
 
 export const agentService = {
   list: () => unwrap<AgentSummary[]>(apiClient.get("/agents")),
+  add: (input: { name: string; description: string }) => unwrap<{ agent: AgentSummary; apiKey: string }>(apiClient.post("/agents", input)),
   rotateKey: (id: string) => unwrap<{ id: string; name: string; apiKey: string }>(apiClient.post(`/agents/${id}/rotate-key`)),
   pause: (id: string) => unwrap<AgentSummary>(apiClient.post(`/agents/${id}/pause`)),
   resume: (id: string) => unwrap<AgentSummary>(apiClient.post(`/agents/${id}/resume`)),
