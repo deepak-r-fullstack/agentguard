@@ -61,6 +61,9 @@ export const AUDIT_EVENT_TYPES = [
   "user_role_changed",
   "user_deactivated",
   "user_reactivated",
+  "agent_paused",
+  "agent_resumed",
+  "agent_blocked",
   "demo_reset",
   "chain_started",
 ] as const;
@@ -80,6 +83,12 @@ export const TEAM_AUDIT_EVENT_TYPES: AuditEventType[] = ["user_added", "user_rol
 export const DEFAULT_APPROVAL_EXPIRY_HOURS = 24;
 export const MIN_APPROVAL_EXPIRY_HOURS = 1;
 export const MAX_APPROVAL_EXPIRY_HOURS = 24 * 30;
+
+// A demo visitor's own practice company is deleted this long after their last sign-in. Longer than a session (8 hours)
+// and than AgentReplay keeps guided-demo recordings (24 hours), so links between the two keep working.
+export const PRACTICE_COPY_HOURS = 48;
+// A limit on how many exist at once, so the free database can never fill up. Past it, visitors share the main demo company.
+export const MAX_PRACTICE_COPIES = 300;
 
 // An action stuck in "executing" or "undoing" for longer than this was interrupted (a crash, a restart).
 export const INTERRUPTED_ACTION_TIMEOUT_MS = 10 * 60 * 1000;

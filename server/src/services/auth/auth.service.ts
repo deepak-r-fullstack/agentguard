@@ -53,6 +53,11 @@ export async function login(email: string, password: string) {
   // Only said after the password is right, so this message cannot be used to find out who has an account.
   if (!isUserActive(user)) throw new UnauthorizedError("This account has been turned off. Please ask an admin at your company.");
 
+  return createSession(user);
+}
+
+/** What the browser gets after sign-in: a token and who the person is. */
+export async function createSession(user: Pick<UserDoc, "_id" | "workspaceId" | "role" | "name" | "email">) {
   const workspace = await Workspace.findById(user.workspaceId).lean();
   return {
     token: signToken(user),
@@ -63,6 +68,7 @@ export async function login(email: string, password: string) {
       role: user.role,
       workspaceId: String(user.workspaceId),
       workspaceName: workspace?.name || "",
+      practiceCopy: Boolean(workspace?.demoOf), // a demo visitor's own company (see practiceCopy.service)
     },
   };
 }
@@ -78,9 +84,10 @@ export function generateApiKey() {
   return { apiKey, apiKeyHash: hashApiKey(apiKey), apiKeyPreview: `${apiKey.slice(0, 8)}…` };
 }
 
+// Paused agents are found too: the guard refuses their actions with a clear reason, and they can still read past ones.
 export async function findAgentByApiKey(apiKey: string): Promise<AgentDoc | null> {
   if (!apiKey.startsWith("agk_")) return null;
-  return Agent.findOne({ apiKeyHash: hashApiKey(apiKey), active: true }).lean<AgentDoc>();
+  return Agent.findOne({ apiKeyHash: hashApiKey(apiKey) }).lean<AgentDoc>();
 }
 
 export async function rotateAgentKey(workspaceId: Types.ObjectId, agentId: string) {

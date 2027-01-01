@@ -12,6 +12,7 @@ import { env } from "../../config/env";
 import { logger } from "../../utils/logger";
 import { PolicyInput } from "../policy/policySchemas";
 import { Actor, recordAuditEvent } from "../audit/audit.service";
+import { seedPracticeHistory } from "./practiceHistory";
 import { TEAM_AUDIT_EVENT_TYPES } from "../../constants";
 
 // ---------------------------------------------------------------------------
@@ -23,13 +24,13 @@ export const DEMO_PASSWORD = "Demo@1234";
 export const PLAYGROUND_AGENT_NAME = "Playground Agent";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-function daysFromNow(days: number) {
+export function daysFromNow(days: number) {
   const date = new Date(Date.now() + days * DAY_MS);
   date.setUTCHours(10, 0, 0, 0);
   return date;
 }
 
-interface DemoCompany {
+export interface DemoCompany {
   slug: string;
   name: string;
   currency?: string;
@@ -40,7 +41,7 @@ interface DemoCompany {
   policies: PolicyInput[];
 }
 
-const ACME: DemoCompany = {
+export const ACME: DemoCompany = {
   slug: "acme-travels",
   name: "Acme Travels",
   users: [
@@ -201,7 +202,7 @@ function keyFor(agentName: string) {
   return generateApiKey();
 }
 
-async function seedCompanyData(workspaceId: Types.ObjectId, company: DemoCompany) {
+export async function seedCompanyData(workspaceId: Types.ObjectId, company: DemoCompany) {
   const customers = await Customer.insertMany(company.customers.map((customer) => ({ ...customer, workspaceId })));
   const customerIdByCode = new Map(customers.map((customer) => [customer.code, customer._id]));
   await Booking.insertMany(
@@ -217,7 +218,7 @@ async function seedCompanyData(workspaceId: Types.ObjectId, company: DemoCompany
   await Policy.insertMany(company.policies.map((policy) => ({ ...policy, workspaceId })));
 }
 
-async function clearWorkspaceData(workspaceId: Types.ObjectId) {
+export async function clearWorkspaceData(workspaceId: Types.ObjectId) {
   await Promise.all([
     Customer.deleteMany({ workspaceId }),
     Booking.deleteMany({ workspaceId }),
@@ -288,7 +289,7 @@ export async function seedMissingDemoCompanies(): Promise<SeedResult> {
  */
 export async function resetWorkspaceDemoData(workspaceId: Types.ObjectId, actor: Actor) {
   const workspace = await Workspace.findById(workspaceId).lean();
-  const company = DEMO_COMPANIES.find((candidate) => candidate.slug === workspace?.slug);
+  const company = DEMO_COMPANIES.find((candidate) => candidate.slug === (workspace?.demoOf || workspace?.slug));
   if (!company) return false;
 
   const keptTeamHistory = await AuditEvent.find({ workspaceId, type: { $in: TEAM_AUDIT_EVENT_TYPES } })
@@ -296,6 +297,9 @@ export async function resetWorkspaceDemoData(workspaceId: Types.ObjectId, actor:
     .lean();
   await clearWorkspaceData(workspaceId);
   await seedCompanyData(workspaceId, company);
+  // "Back to the start" also means no agent stays paused.
+  await Agent.updateMany({ workspaceId }, { $set: { active: true, pausedBy: "", blockedWhilePaused: 0 }, $unset: { pausedAt: 1 } });
+  if (workspace?.demoOf) await seedPracticeHistory(workspaceId);
 
   await recordAuditEvent({
     workspaceId,

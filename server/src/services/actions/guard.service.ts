@@ -8,6 +8,7 @@ import { Actor, canonicalJson, recordAuditEvent, SYSTEM_ACTOR } from "../audit/a
 import { evaluatePolicies } from "../policy/policyEngine";
 import { getEnabledRules } from "../policy/policy.service";
 import { decideAndReserve, releaseLimitReservations, releaseUnusedReservations } from "../policy/dailyLimit.service";
+import { assertAgentMayAct, assertAgentNotPaused } from "../agents/agentPause.service";
 import { approvalDeadline, EXPIRED_MESSAGE, expireAction, getApprovalExpiryHours } from "../approvals/approvalExpiry.service";
 import { notifyApprovalRequested, notifyDecisionMade } from "../slack/slack.service";
 import { DEFAULT_CURRENCY } from "../../utils/format";
@@ -18,6 +19,7 @@ import { GUIDED_BOOKING_JOURNEY, recordGuidedJourney } from "../replay/guidedJou
 // ---------------------------------------------------------------------------
 // The guard: the one entry point an agent may use to change anything.
 //   1. Same idempotency key again?  -> return the first result, do nothing new
+//      Agent paused by an admin?    -> refuse, whatever the rules say
 //   2. Validate params against the registered action
 //   3. Look up trusted facts from the system of record
 //   4. Deterministic policy check (no AI)
@@ -71,6 +73,9 @@ export async function requestAction(agent: AgentIdentity, input: ActionRequestIn
     idempotencyKey: input.idempotencyKey,
   }).lean<ActionRecordDoc>();
   if (existing) return sameRequest(existing, input);
+
+  // The emergency stop: a paused agent cannot start anything new, whichever door it came through.
+  await assertAgentMayAct(agent, input.onBehalfOf);
 
   // 2. Only registered actions with valid params.
   let definition;
@@ -277,6 +282,9 @@ export async function approveAction(workspaceId: Types.ObjectId, actionId: strin
   if (pending.onBehalfOf.toLowerCase() === approver.email.toLowerCase()) {
     throw new ForbiddenError("You cannot approve an action that was requested on your behalf. Ask another manager.");
   }
+
+  // While an agent is paused, nothing it asked for runs. The request keeps waiting and can still be rejected.
+  await assertAgentNotPaused(workspaceId, pending.agentId as Types.ObjectId);
 
   // Atomic state change: if two managers click Approve together, only one wins.
   const record = await ActionRecord.findOneAndUpdate(

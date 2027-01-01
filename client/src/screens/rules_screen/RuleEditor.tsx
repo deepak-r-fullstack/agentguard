@@ -1,8 +1,10 @@
 import { FormEvent, useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { FlaskConical, Plus, Trash2 } from "lucide-react";
 import { DisplayButton } from "components/display_components";
+import { useTestPolicy } from "utils/hooks/useAgentGuardQueries";
 import { EFFECT_LABEL, OPERATOR_LABEL } from "utils/helper_functions/format";
 import { CatalogAction, ConditionOperator, Decision, PolicyCondition, PolicyInput, RuleField } from "utils/types";
+import { RuleTestPanel } from "./RuleTestPanel";
 
 const EFFECTS: Decision[] = ["allow", "require_approval", "deny"];
 const NUMBER_OPS: ConditionOperator[] = ["gt", "gte", "lt", "lte", "eq", "neq"];
@@ -37,6 +39,7 @@ function toConditionValue(draft: ConditionDraft, field?: RuleField): PolicyCondi
 
 interface RuleEditorProps {
   catalog: CatalogAction[];
+  policyId?: string; // set when an existing rule is being edited
   initial?: Partial<PolicyInput>;
   issues?: string[];
   saving: boolean;
@@ -44,7 +47,7 @@ interface RuleEditorProps {
   onCancel: () => void;
 }
 
-export const RuleEditor = ({ catalog, initial, issues = [], saving, onSave, onCancel }: RuleEditorProps) => {
+export const RuleEditor = ({ catalog, policyId, initial, issues = [], saving, onSave, onCancel }: RuleEditorProps) => {
   const [name, setName] = useState(initial?.name || "");
   const [action, setAction] = useState(initial?.action || catalog[0]?.key || "");
   const [effect, setEffect] = useState<Decision>(initial?.effect || "require_approval");
@@ -58,6 +61,7 @@ export const RuleEditor = ({ catalog, initial, issues = [], saving, onSave, onCa
   const [enabled] = useState(initial?.enabled ?? true);
   const [sourceText, setSourceText] = useState(initial?.sourceText || "");
   const [formError, setFormError] = useState("");
+  const test = useTestPolicy();
 
   const selectedAction = catalog.find((item) => item.key === action);
   const fields = selectedAction?.ruleFields || [];
@@ -79,27 +83,43 @@ export const RuleEditor = ({ catalog, initial, issues = [], saving, onSave, onCa
     setLimitField("");
   };
 
+  // What the form says right now, as a rule.
+  const currentPolicy = (ruleName: string): PolicyInput => ({
+    name: ruleName,
+    action,
+    effect,
+    enabled,
+    sourceText: sourceText.trim(),
+    conditions: conditions.map((condition) => ({
+      field: condition.field,
+      op: condition.op,
+      value: toConditionValue(condition, fields.find((field) => field.path === condition.field)),
+    })),
+    dailyLimit: useLimit ? { scope: limitScope, sumField: limitField, max: Number(limitMax) } : null,
+  });
+
+  // The problem that stops both saving and testing, or "".
+  const findProblem = () => {
+    if (conditions.some((condition) => !condition.value.trim())) return "Fill in every condition, or remove the empty one.";
+    if (useLimit && (!limitField || !limitMax || Number(limitMax) < 0)) return "Choose what to add up and the daily maximum.";
+    return "";
+  };
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setFormError("");
-    if (name.trim().length < 3) return setFormError("Give the rule a short name (at least 3 letters).");
-    if (conditions.some((condition) => !condition.value.trim())) return setFormError("Fill in every condition, or remove the empty one.");
-    if (useLimit && (!limitField || !limitMax || Number(limitMax) < 0)) return setFormError("Choose what to add up and the daily maximum.");
-
-    onSave({
-      name: name.trim(),
-      action,
-      effect,
-      enabled,
-      sourceText: sourceText.trim(),
-      conditions: conditions.map((condition) => ({
-        field: condition.field,
-        op: condition.op,
-        value: toConditionValue(condition, fields.find((field) => field.path === condition.field)),
-      })),
-      dailyLimit: useLimit ? { scope: limitScope, sumField: limitField, max: Number(limitMax) } : null,
-    });
+    const problem = name.trim().length < 3 ? "Give the rule a short name (at least 3 letters)." : findProblem();
+    setFormError(problem);
+    if (!problem) onSave(currentPolicy(name.trim()));
   };
+
+  // A test needs no name or description yet, so those never make an answer out of date. Any other change does.
+  const policyToTest = { ...currentPolicy("This rule"), sourceText: "" };
+  const runTest = () => {
+    const problem = findProblem();
+    setFormError(problem);
+    if (!problem) test.mutate({ policy: policyToTest, policyId });
+  };
+  const testIsCurrent = JSON.stringify(test.variables?.policy) === JSON.stringify(policyToTest);
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-5 rounded-lg border border-brand/30 bg-sheet p-5 sm:p-6">
@@ -249,7 +269,12 @@ export const RuleEditor = ({ catalog, initial, issues = [], saving, onSave, onCa
         </p>
       )}
 
+      {test.data && testIsCurrent && <RuleTestPanel result={test.data.data} actionLabel={selectedAction?.label || "Every action"} />}
+
       <div className="flex flex-wrap gap-2">
+        <DisplayButton icon={<FlaskConical className="h-4 w-4" aria-hidden />} loading={test.isPending} disabled={saving} onClick={runTest}>
+          Test this rule
+        </DisplayButton>
         <DisplayButton type="submit" variant="primary" loading={saving}>
           Save rule
         </DisplayButton>

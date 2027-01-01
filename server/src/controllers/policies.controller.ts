@@ -4,12 +4,20 @@ import { successResponse, successResponseWithData } from "../helpers/response";
 import { getRequestUser, userActor } from "../middlewares/auth.middleware";
 import { describeActionCatalog } from "../services/actions/actionRegistry";
 import { createPolicy, deletePolicy, listPolicies, updatePolicy } from "../services/policy/policy.service";
-import { PolicyInput } from "../services/policy/policySchemas";
+import { PolicyInput, policyInputSchema } from "../services/policy/policySchemas";
+import { testRule } from "../services/policy/ruleTest.service";
 import { draftPolicyFromText } from "../services/llm/ruleDrafter.service";
 import { llmDescription } from "../services/llm/llmClient";
 
 export const draftPolicySchema = z.object({
   text: z.string().trim().min(5).max(500),
+});
+
+export const testPolicySchema = z.object({
+  policy: policyInputSchema,
+  // Set when an existing rule is being edited, so the new version is compared with the saved one.
+  policyId: z.string().regex(/^[a-f\d]{24}$/i, "That rule was not found.").optional(),
+  days: z.coerce.number().int().min(1).max(30).default(7),
 });
 
 function toPolicyDto(policy: any) {
@@ -44,6 +52,13 @@ export async function addPolicy(_req: Request, res: Response) {
   const user = getRequestUser(res);
   const policy = await createPolicy(user.workspaceId, res.locals.body as PolicyInput, userActor(user));
   return successResponseWithData(res, "Rule saved. It applies to the next action.", toPolicyDto(policy), 201);
+}
+
+// Tries a rule on past requests. It saves nothing and runs nothing.
+export async function testPolicy(_req: Request, res: Response) {
+  const user = getRequestUser(res);
+  const { policy, policyId, days } = res.locals.body as z.infer<typeof testPolicySchema>;
+  return successResponseWithData(res, "Rule tested. Nothing was saved.", await testRule(user.workspaceId, policy, { policyId, days }));
 }
 
 export async function editPolicy(req: Request, res: Response) {

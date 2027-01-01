@@ -15,6 +15,7 @@ import {
   Policy,
   PolicyInput,
   RuleDraft,
+  RuleTestResult,
   SessionUser,
   TeamMember,
   UserRole,
@@ -48,6 +49,7 @@ export const policyService = {
   create: (input: PolicyInput) => unwrap<Policy>(apiClient.post("/policies", input)),
   update: (id: string, input: PolicyInput) => unwrap<Policy>(apiClient.put(`/policies/${id}`, input)),
   remove: (id: string) => unwrap<null>(apiClient.delete(`/policies/${id}`)),
+  test: (input: { policy: PolicyInput; policyId?: string; days?: number }) => unwrap<RuleTestResult>(apiClient.post("/policies/test", input)),
   draft: (text: string) => unwrap<RuleDraft>(apiClient.post("/policies/draft", { text })),
 };
 
@@ -69,6 +71,8 @@ export const settingsService = {
 export const agentService = {
   list: () => unwrap<AgentSummary[]>(apiClient.get("/agents")),
   rotateKey: (id: string) => unwrap<{ id: string; name: string; apiKey: string }>(apiClient.post(`/agents/${id}/rotate-key`)),
+  pause: (id: string) => unwrap<AgentSummary>(apiClient.post(`/agents/${id}/pause`)),
+  resume: (id: string) => unwrap<AgentSummary>(apiClient.post(`/agents/${id}/resume`)),
 };
 
 export const teamService = {
@@ -86,6 +90,9 @@ export const integrationService = {
 };
 
 export const demoService = {
+  // Opens the visitor's own practice company (see visitor.ts). actionId: the action in the link they followed, if any.
+  signIn: (input: { email: string; visitorId: string; actionId?: string }) =>
+    unwrap<{ token: string; user: SessionUser }>(apiClient.post("/demo/session", input)),
   // attemptId: one per click, so a retried click returns the same booking instead of making another.
   startWalkthrough: (attemptId: string) => unwrap<{ bookingCode: string }>(apiClient.post("/demo/walkthrough", { attemptId })),
   requestGuidedCancellation: (bookingCode: string) => unwrap<AgentAction>(apiClient.post("/demo/walkthrough/request", { bookingCode })),
