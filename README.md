@@ -202,7 +202,7 @@ agentguard/
       models/                  Mongoose schemas
     tests/                     Jest + Supertest + in-memory MongoDB
   client/                      React 18 + Vite + Tailwind + React Query + Zustand
-    src/screens/               approvals, activity, rules, playground, company, audit, agents
+    src/screens/               home, approvals, activity, rules, playground, company, audit, agents
 ```
 
 ## Key decisions
@@ -278,7 +278,7 @@ npm test
 
 The first run downloads a MongoDB binary (about 100 MB) for the in-memory database. To use an existing MongoDB instead: `TEST_MONGO_URI=mongodb://127.0.0.1:27017 npm test`.
 
-What is covered (285 tests):
+What is covered (293 tests):
 
 - **Policy engine (pure):** every operator, the strictest rule wins, the safe default, daily limits, failing closed when an amount cannot be measured, irreversible actions, wildcard and disabled rules.
 - **Rule validation:** unknown actions, invented fields, wrong value types.
@@ -288,10 +288,26 @@ What is covered (285 tests):
 - **Practice companies (11 tests):** one visitor's bookings, limits and rules never reach another; the same visitor comes back to the same company; simultaneous clicks make one copy; the sample history passes the audit check and can be undone; links, expiry, clean-up and the limit on copies.
 - **Pause agent (6 tests):** stops REST, MCP and approvals at once, resumes, counts attempts, one audit entry per pause, admins of the same company only.
 - **Test a rule (8 tests):** changes, edited rules, stricter rules, daily limits replayed per day and agent, and proof that a test writes nothing.
+- **Home and group undo (8 tests):** what Home counts and lists, a group undone newest first, one that fails never stopping the others, and roles, limits and other companies.
 - **AgentReplay link (12 tests):** the deep link finds only the signed-in person's own company's action (another company's, made-up and malformed ids all say not found); recording is off and the package untouched without a key; with a key, one run with an AI step and a linked step per action (done, waiting, refused, failed); the playground still answers quickly when AgentReplay refuses the connection or never replies; no agent key, header or MCP tool can undo, and a manager still can.
 - **Guided journey with AgentReplay (21 tests):** the complete journey (why approval is needed, approve, a four-step recording linked to the action, available link, Undo restores the booking); rejected and refused journeys; one booking per attempt and one request per booking under simultaneous clicks; approve, record and undo exactly once; AgentReplay down, slow or unreachable (pending, then unavailable, and a late arrival still becomes available); a run linked to another action is never offered; recording off; recovery after a missed recording (also with simultaneous checks); expired requests; sign-in, roles, other companies, non-practice bookings and demo mode off. The SDK key never reaches the browser.
 - **MCP (20 tests):** initialize, tools/list (names, hints, input shape), an allowed call, one that needs approval and then completes, a denied one, idempotent retries (also across MCP and REST), `Authorization: Bearer` and `x-agent-key`, unknown fields refused, agents seeing only their own actions, unexpected errors hidden from the agent.
 - **Slack (29 tests, Slack faked by mocking `fetch`):** signature accepted or rejected (wrong secret, changed body, stale timestamp), the approval message and its buttons, Slack down never failing the agent, the Slack user mapped by email, roles, same company and channel, separation of duties, two clicks at once, web decisions updating the message, the Connections settings, and channel changes in the audit log.
+
+## Home
+
+The first screen after signing in answers three questions: what is waiting for a decision, what was blocked today, and what was done in the last 7 days and can still be undone. Each card shows the count, up to three examples, and a link to the full list. Paused agents are named at the top.
+
+- API (any signed-in person): `GET /api/home?since=` (`since` is the start of the person's own day, so "today" matches their clock).
+
+## Undo several actions at once
+
+When an agent made many wrong changes, press **Undo several** in **Activity**, tick the actions (or pick **All by** one agent), and confirm once.
+
+- Each action goes through the same undo as the single button, so it keeps its own checks and its own audit entry. One more entry records the group.
+- They are undone newest first, one at a time. One that cannot be undone never stops the others: the result lists what was put back, what was not, and why.
+- It is not all-or-nothing, and one request can undo up to 50 actions.
+- API (admins and managers): `POST /api/actions/undo-group` with `{ actionIds }`.
 
 ## Pause an agent (emergency stop)
 

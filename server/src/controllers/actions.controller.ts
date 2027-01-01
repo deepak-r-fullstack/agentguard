@@ -12,6 +12,8 @@ import {
   toActionDto,
   undoAction,
 } from "../services/actions/guard.service";
+import { getHomeSummary } from "../services/actions/homeSummary.service";
+import { MAX_GROUP_UNDO, undoActions } from "../services/actions/undoGroup.service";
 import { listEventsForAction } from "../services/audit/audit.service";
 
 export const listActionsQuerySchema = z.object({
@@ -23,6 +25,32 @@ export const listActionsQuerySchema = z.object({
 export const rejectActionSchema = z.object({
   note: z.string().trim().max(300).optional().default(""),
 });
+
+export const undoGroupSchema = z.object({
+  actionIds: z
+    .array(z.string().regex(/^[a-f\d]{24}$/i, "That action was not found."))
+    .min(1, "Choose at least one action.")
+    .max(MAX_GROUP_UNDO, `Undo up to ${MAX_GROUP_UNDO} actions at a time.`),
+});
+
+export const homeQuerySchema = z.object({
+  // When "today" began for the person looking, so the count matches their own clock.
+  since: z.coerce.date().optional(),
+});
+
+export async function getHome(_req: Request, res: Response) {
+  const user = getRequestUser(res);
+  const { since } = res.locals.query as z.infer<typeof homeQuerySchema>;
+  const startOfToday = since || new Date(new Date().setUTCHours(0, 0, 0, 0));
+  return successResponseWithData(res, "Home.", await getHomeSummary(user.workspaceId, startOfToday));
+}
+
+export async function undoGroup(_req: Request, res: Response) {
+  const user = getRequestUser(res);
+  const { actionIds } = res.locals.body as z.infer<typeof undoGroupSchema>;
+  const result = await undoActions(user.workspaceId, actionIds, userActor(user));
+  return successResponseWithData(res, `${result.undone} undone, ${result.notUndone} not undone.`, result);
+}
 
 export async function getActions(_req: Request, res: Response) {
   const user = getRequestUser(res);

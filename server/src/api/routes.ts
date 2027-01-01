@@ -63,6 +63,14 @@ router.get(
   validateRequest(actionsController.listActionsQuerySchema, "query"),
   asyncHandler(actionsController.getActions)
 );
+router.get("/home", authenticateUser, validateRequest(actionsController.homeQuerySchema, "query"), asyncHandler(actionsController.getHome));
+router.post(
+  "/actions/undo-group",
+  authenticateUser,
+  authorizeRoles("admin", "manager"),
+  validateRequest(actionsController.undoGroupSchema),
+  asyncHandler(actionsController.undoGroup)
+);
 router.get("/actions/stats", authenticateUser, asyncHandler(actionsController.getActionStats));
 router.get("/actions/:id", authenticateUser, asyncHandler(actionsController.getActionDetail));
 router.post("/actions/:id/approve", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(actionsController.approve));

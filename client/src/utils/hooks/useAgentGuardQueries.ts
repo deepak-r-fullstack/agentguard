@@ -19,6 +19,7 @@ import { PolicyInput, UserRole } from "utils/types";
 export const queryKeys = {
   actions: (filters: object) => ["actions", filters] as const,
   action: (id: string) => ["action", id] as const,
+  home: ["home"] as const,
   stats: ["actions-stats"] as const,
   policies: ["policies"] as const,
   catalog: ["catalog"] as const,
@@ -62,6 +63,14 @@ export function useGuidedRecording(actionId: string | null) {
     enabled: Boolean(actionId),
     refetchInterval: (query) => (["waiting", "pending"].includes(query.state.data?.state || "") ? 3000 : false),
     retry: (failureCount, error) => !isNotFoundError(error) && failureCount < 2,
+  });
+}
+
+export function useHomeSummary() {
+  return useQuery({
+    queryKey: queryKeys.home,
+    queryFn: () => actionService.home(new Date(new Date().setHours(0, 0, 0, 0)).toISOString()).then((response) => response.data),
+    refetchInterval: LIVE_REFRESH_MS,
   });
 }
 
@@ -136,7 +145,7 @@ export function useConnections() {
 function useRefreshEverything() {
   const queryClient = useQueryClient();
   return () => {
-    ["actions", "action", "actions-stats", "audit", "company", "policies", "agents", "guided-recording"].forEach((key) =>
+    ["home", "actions", "action", "actions-stats", "audit", "company", "policies", "agents", "guided-recording"].forEach((key) =>
       queryClient.invalidateQueries({ queryKey: [key] })
     );
   };
@@ -161,6 +170,16 @@ export function useActionDecision(verb: ActionVerb) {
       showToast(getErrorMessage(error), "error");
       refresh();
     },
+  });
+}
+
+// The screen shows the full result, so there is no toast when it works.
+export function useUndoGroup() {
+  const refresh = useRefreshEverything();
+  return useMutation({
+    mutationFn: actionService.undoGroup,
+    onError: (error) => showToast(getErrorMessage(error), "error"),
+    onSettled: () => refresh(),
   });
 }
 
@@ -244,7 +263,7 @@ export function useRotateAgentKey() {
 // The emergency stop and its opposite. Both are written to the audit log.
 export function useSetAgentPaused() {
   const queryClient = useQueryClient();
-  const refresh = () => ["agents", "audit"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+  const refresh = () => ["home", "agents", "audit"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
   return useMutation({
     mutationFn: (input: { id: string; paused: boolean }) => (input.paused ? agentService.pause(input.id) : agentService.resume(input.id)),
     onSuccess: (response) => {
