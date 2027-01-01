@@ -117,6 +117,15 @@ export interface RuleField {
   type: "number" | "string" | "boolean";
 }
 
+// One box of the form for an action's details.
+export interface InputField {
+  name: string;
+  label: string;
+  type: "booking" | "customer" | "number" | "date" | "email" | "text" | "longText";
+  min?: number;
+  max?: number;
+}
+
 export interface CatalogAction {
   key: string;
   label: string;
@@ -124,6 +133,7 @@ export interface CatalogAction {
   irreversible: boolean;
   canUndo: boolean;
   ruleFields: RuleField[];
+  inputFields: InputField[];
   exampleParams: Record<string, unknown>;
 }
 

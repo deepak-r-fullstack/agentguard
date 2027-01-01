@@ -1,11 +1,12 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { Play, RotateCw, Send } from "lucide-react";
 import { DisplayButton, DisplayPageHeader, DisplayStatusBadge } from "components/display_components";
 import { useCatalog, usePlaygroundAct, usePlaygroundChat, useResetDemo } from "utils/hooks/useAgentGuardQueries";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
 import { useAuthStore } from "utils/store/authStore";
-import { AgentAction } from "utils/types";
+import { AgentAction, CatalogAction } from "utils/types";
+import { ActionForm } from "./ActionForm";
 
 interface Step {
   action: string;
@@ -116,21 +117,10 @@ export const PlaygroundScreen = () => {
   const [onBehalfOf, setOnBehalfOf] = useState("Ravi (support team)");
   const [log, setLog] = useState<LogEntry[]>([]);
   const [runningScenario, setRunningScenario] = useState<string | null>(null);
-  const [manualAction, setManualAction] = useState("");
-  const [manualParams, setManualParams] = useState("{}");
-  const [manualReason, setManualReason] = useState("");
-  const [manualError, setManualError] = useState("");
   const [instruction, setInstruction] = useState("");
   const [agentReply, setAgentReply] = useState("");
 
   const actions = catalog?.actions || [];
-
-  useEffect(() => {
-    if (!manualAction && actions.length) {
-      setManualAction(actions[0].key);
-      setManualParams(JSON.stringify(actions[0].exampleParams, null, 2));
-    }
-  }, [actions, manualAction]);
 
   const sendStep = async (step: Step, label: string) => {
     try {
@@ -152,17 +142,8 @@ export const PlaygroundScreen = () => {
     setRunningScenario(null);
   };
 
-  const sendManual = async (event: FormEvent) => {
-    event.preventDefault();
-    setManualError("");
-    let params: Record<string, unknown>;
-    try {
-      params = JSON.parse(manualParams);
-    } catch {
-      setManualError("The details must be valid JSON, like the example.");
-      return;
-    }
-    const entry = await sendStep({ action: manualAction, params, reason: manualReason }, `${manualAction} ${manualParams}`);
+  const sendManual = async (action: CatalogAction, params: Record<string, unknown>, reason: string) => {
+    const entry = await sendStep({ action: action.key, params, reason }, action.label);
     setLog((current) => [entry, ...current]);
   };
 
@@ -270,47 +251,8 @@ export const PlaygroundScreen = () => {
 
           <section>
             <h2 className="text-lg font-semibold">Send any action</h2>
-            <form onSubmit={sendManual} className="mt-3 flex flex-col gap-3 rounded-lg border border-line bg-sheet p-4">
-              <div>
-                <label htmlFor="manual-action" className="field-label">
-                  Action
-                </label>
-                <select
-                  id="manual-action"
-                  className="field-input"
-                  value={manualAction}
-                  onChange={(event) => {
-                    setManualAction(event.target.value);
-                    const found = actions.find((item) => item.key === event.target.value);
-                    if (found) setManualParams(JSON.stringify(found.exampleParams, null, 2));
-                  }}
-                >
-                  {actions.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="manual-params" className="field-label">
-                  Details (JSON)
-                </label>
-                <textarea id="manual-params" className="field-input min-h-[96px] font-mono text-sm" value={manualParams} onChange={(event) => setManualParams(event.target.value)} />
-              </div>
-              <div>
-                <label htmlFor="manual-reason" className="field-label">
-                  Agent's reason
-                </label>
-                <input id="manual-reason" className="field-input" value={manualReason} onChange={(event) => setManualReason(event.target.value)} placeholder="Customer asked in chat" />
-              </div>
-              {manualError && <p className="text-sm text-refused">{manualError}</p>}
-              <div>
-                <DisplayButton type="submit" variant="primary" loading={act.isPending && !runningScenario} disabled={!onBehalfOf.trim()}>
-                  Send to AgentGuard
-                </DisplayButton>
-              </div>
-            </form>
+            <p className="mt-1 text-sm text-ink-soft">Choose what the agent should ask for, and fill in the boxes.</p>
+            <ActionForm actions={actions} sending={act.isPending && !runningScenario} disabled={!onBehalfOf.trim() || Boolean(runningScenario)} onSend={sendManual} />
           </section>
         </div>
 

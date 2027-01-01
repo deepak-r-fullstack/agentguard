@@ -278,7 +278,7 @@ npm test
 
 The first run downloads a MongoDB binary (about 100 MB) for the in-memory database. To use an existing MongoDB instead: `TEST_MONGO_URI=mongodb://127.0.0.1:27017 npm test`.
 
-What is covered (293 tests):
+What is covered (305 tests):
 
 - **Policy engine (pure):** every operator, the strictest rule wins, the safe default, daily limits, failing closed when an amount cannot be measured, irreversible actions, wildcard and disabled rules.
 - **Rule validation:** unknown actions, invented fields, wrong value types.
@@ -289,6 +289,7 @@ What is covered (293 tests):
 - **Pause agent (6 tests):** stops REST, MCP and approvals at once, resumes, counts attempts, one audit entry per pause, admins of the same company only.
 - **Test a rule (8 tests):** changes, edited rules, stricter rules, daily limits replayed per day and agent, and proof that a test writes nothing.
 - **Home and group undo (8 tests):** what Home counts and lists, a group undone newest first, one that fails never stopping the others, and roles, limits and other companies.
+- **Add agent and form boxes (12 tests):** a new agent's key works at once under the company's rules, only its hash is stored, names stay unique also for a double click, admins only, the limit, and every action has exactly one form box per detail.
 - **AgentReplay link (12 tests):** the deep link finds only the signed-in person's own company's action (another company's, made-up and malformed ids all say not found); recording is off and the package untouched without a key; with a key, one run with an AI step and a linked step per action (done, waiting, refused, failed); the playground still answers quickly when AgentReplay refuses the connection or never replies; no agent key, header or MCP tool can undo, and a manager still can.
 - **Guided journey with AgentReplay (21 tests):** the complete journey (why approval is needed, approve, a four-step recording linked to the action, available link, Undo restores the booking); rejected and refused journeys; one booking per attempt and one request per booking under simultaneous clicks; approve, record and undo exactly once; AgentReplay down, slow or unreachable (pending, then unavailable, and a late arrival still becomes available); a run linked to another action is never offered; recording off; recovery after a missed recording (also with simultaneous checks); expired requests; sign-in, roles, other companies, non-practice bookings and demo mode off. The SDK key never reaches the browser.
 - **MCP (20 tests):** initialize, tools/list (names, hints, input shape), an allowed call, one that needs approval and then completes, a denied one, idempotent retries (also across MCP and REST), `Authorization: Bearer` and `x-agent-key`, unknown fields refused, agents seeing only their own actions, unexpected errors hidden from the agent.
@@ -325,9 +326,17 @@ On the **Agents** page an admin can pause an agent with one click. From its next
 - It is an estimate: it uses the facts as they were at the time, and cannot know what an agent would have done next if it had been stopped.
 - API (admin only): `POST /api/policies/test` with `{ policy, policyId?, days? }`.
 
+## Ready-made rules
+
+On the **Rules** page an admin can fill in one number and get a working rule, such as "Refunds above ₹___ need a manager". **Test** shows first what it would have changed in the last 7 days. If the company already has that kind of rule, the new number changes it instead of adding a second one. They are ordinary rules: the same API, checks and audit entries.
+
+## Form boxes for every action
+
+**Send any action** on the **Try an agent** page shows one box per detail, with bookings and customers picked from a list. Each action in `actionRegistry.ts` lists its boxes in `inputFields`, so a new action gets its form automatically. A test fails if a detail has no box.
+
 ## Connect your own agent
 
-Any agent, in any language, calls one endpoint. Create a key on the **Agents** page (admins), then:
+Any agent, in any language, calls one endpoint. On the **Agents** page an admin presses **Add agent**, copies its key (shown once), and gets the examples below with the site's own address filled in. API (admin only): `POST /api/agents` with `{ name, description? }`, up to 20 agents per company. Then:
 
 ```bash
 curl -X POST http://localhost:5050/api/agent/actions \

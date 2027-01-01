@@ -13,6 +13,7 @@ import { describeCondition, describeDailyLimit, EFFECT_LABEL } from "utils/helpe
 import { useAuthStore } from "utils/store/authStore";
 import { CatalogAction, Decision, Policy, PolicyInput } from "utils/types";
 import { ApprovalExpiryCard } from "./ApprovalExpiryCard";
+import { ReadyMadeRules } from "./ReadyMadeRules";
 import { RuleEditor } from "./RuleEditor";
 
 const EFFECT_STYLE: Record<Decision, string> = {
@@ -146,6 +147,10 @@ export const RulesScreen = () => {
       />
 
       <ApprovalExpiryCard isAdmin={isAdmin} />
+
+      {isAdmin && editor.mode === "closed" && policies && actions.length > 0 && (
+        <ReadyMadeRules catalog={actions} policies={policies} />
+      )}
 
       {isAdmin && editor.mode === "closed" && (
         <form onSubmit={requestDraft} className="mb-8 rounded-lg border border-line bg-sheet p-5">

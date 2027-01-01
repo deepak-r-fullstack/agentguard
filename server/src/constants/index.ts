@@ -62,6 +62,7 @@ export const AUDIT_EVENT_TYPES = [
   "user_role_changed",
   "user_deactivated",
   "user_reactivated",
+  "agent_added",
   "agent_paused",
   "agent_resumed",
   "agent_blocked",
@@ -76,9 +77,12 @@ export type ActorType = (typeof ACTOR_TYPES)[number];
 // When no rule matches an action, the safe default is to ask a human.
 export const DEFAULT_DECISION: Decision = "require_approval";
 
-// Changes to who can sign in. "Reset demo data" keeps these entries, so the record of
-// who was added or switched off never disappears.
-export const TEAM_AUDIT_EVENT_TYPES: AuditEventType[] = ["user_added", "user_role_changed", "user_deactivated", "user_reactivated"];
+// Changes to who can sign in or connect. "Reset demo data" keeps the people and agents, so it keeps these
+// entries too: the record of who was added or switched off never disappears.
+export const TEAM_AUDIT_EVENT_TYPES: AuditEventType[] = ["user_added", "user_role_changed", "user_deactivated", "user_reactivated", "agent_added"];
+
+// A limit per company, so a public demo company cannot be filled up.
+export const MAX_AGENTS = 20;
 
 // Approvals that nobody decides expire after this many hours, unless an admin chose another number.
 export const DEFAULT_APPROVAL_EXPIRY_HOURS = 24;

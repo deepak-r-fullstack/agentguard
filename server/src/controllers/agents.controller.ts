@@ -1,12 +1,19 @@
 import { Request, Response } from "express";
+import { z } from "zod";
 import { successResponseWithData } from "../helpers/response";
 import { getRequestUser, userActor } from "../middlewares/auth.middleware";
 import { Agent, AgentDoc } from "../models/agent.model";
 import { rotateAgentKey } from "../services/auth/auth.service";
+import { addAgent } from "../services/agents/addAgent.service";
 import { pauseAgent, resumeAgent } from "../services/agents/agentPause.service";
 import { NotFoundError } from "../helpers/errors";
 
 // Admin screen data for the agents allowed to call AgentGuard.
+
+export const addAgentSchema = z.object({
+  name: z.string().trim().min(2, "Please give the agent a name.").max(60),
+  description: z.string().trim().max(200).optional().default(""),
+});
 
 function toAgentDto(agent: AgentDoc) {
   const paused = agent.active === false;
@@ -30,6 +37,13 @@ export async function getAgents(_req: Request, res: Response) {
     "Agents.",
     agents.map(toAgentDto)
   );
+}
+
+// The key is in this answer and never again, like a rotated key.
+export async function add(_req: Request, res: Response) {
+  const user = getRequestUser(res);
+  const { agent, apiKey } = await addAgent(user.workspaceId, res.locals.body as z.infer<typeof addAgentSchema>, userActor(user));
+  return successResponseWithData(res, `${agent.name} was added. Copy its key now; it will not be shown again.`, { agent: toAgentDto(agent), apiKey }, 201);
 }
 
 // The emergency stop, and turning the agent back on.
