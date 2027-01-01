@@ -84,7 +84,7 @@ export async function authenticateAgent(req: Request, res: Response, next: NextF
     const apiKey = readAgentKey(req);
     if (!apiKey) throw new UnauthorizedError("Send your agent key in the x-agent-key header (or as Authorization: Bearer agk_...).");
     const agent = await findAgentByApiKey(apiKey);
-    if (!agent) throw new UnauthorizedError("This agent key is not valid or the agent is turned off.");
+    if (!agent) throw new UnauthorizedError("This agent key is not valid.");
     res.locals.agent = agent;
     next();
   } catch (err) {

@@ -1,8 +1,8 @@
 import { ButtonHTMLAttributes, ReactNode } from "react";
-import { Loader2, X } from "lucide-react";
+import { Copy, Loader2, X } from "lucide-react";
 import { STATUS_META } from "utils/helper_functions/format";
-import { useToastStore } from "utils/store/toastStore";
-import { ActionStatus } from "utils/types";
+import { showToast, useToastStore } from "utils/store/toastStore";
+import { ActionStatus, PlanStatus } from "utils/types";
 
 // Shared building blocks, like components/display_components in the NueAssist UI.
 
@@ -58,7 +58,7 @@ const TONE_STYLES = {
   neutral: "bg-ink/5 text-ink-soft",
 };
 
-export const DisplayStatusBadge = ({ status }: { status: ActionStatus }) => {
+export const DisplayStatusBadge = ({ status }: { status: ActionStatus | PlanStatus }) => {
   const meta = STATUS_META[status];
   return (
     <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE_STYLES[meta.tone]}`}>
@@ -78,6 +78,27 @@ export const DisplayPageHeader = ({ title, description, actions }: { title: stri
     {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
   </header>
 );
+
+// ---------- Text to copy ----------
+
+export const DisplayCopyBox = ({ text, copiedMessage }: { text: string; copiedMessage: string }) => {
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(copiedMessage);
+    } catch {
+      showToast("Could not copy. Select the text and copy it by hand.", "error");
+    }
+  };
+  return (
+    <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start">
+      <code className="block min-w-0 flex-1 overflow-x-auto whitespace-pre rounded-md bg-ink px-3 py-2 text-xs leading-relaxed text-white">{text}</code>
+      <DisplayButton icon={<Copy className="h-4 w-4" aria-hidden />} onClick={copy}>
+        Copy
+      </DisplayButton>
+    </div>
+  );
+};
 
 // ---------- Empty, loading and error states ----------
 

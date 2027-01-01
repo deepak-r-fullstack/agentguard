@@ -7,6 +7,7 @@ import { useAuthStore } from "utils/store/authStore";
 import { AgentAction } from "utils/types";
 import { getErrorMessage, isNotFoundError } from "utils/services/api_services/apiClient";
 import { formatDateTime } from "utils/helper_functions/format";
+import { PlanPanel } from "./PlanPanel";
 
 const ACTOR_LABEL = { agent: "Agent", user: "Person", system: "AgentGuard" };
 
@@ -96,7 +97,7 @@ export const ActionDetailDrawer = ({
             </div>
             <h2 className="mt-3 font-serif text-xl leading-snug">{data.summary}</h2>
             {data.errorMessage && <p className="mt-3 text-sm text-refused">{data.errorMessage}</p>}
-            <DrawerUndo action={data} />
+            {data.plan ? <PlanPanel planId={data.plan.id} currentStepId={data.id} /> : <DrawerUndo action={data} />}
             {data.guidedDemo && typeof data.params.bookingCode === "string" && (
               <Link
                 to={`/walkthrough?booking=${encodeURIComponent(data.params.bookingCode)}&action=${encodeURIComponent(data.id)}`}

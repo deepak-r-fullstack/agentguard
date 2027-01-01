@@ -3,6 +3,7 @@ import { Types } from "mongoose";
 import request from "supertest";
 import { createApp } from "../src/app";
 import { env } from "../src/config/env";
+import { ActionPlan } from "../src/models/actionPlan.model";
 import { ActionRecord } from "../src/models/actionRecord.model";
 import { AuditEvent } from "../src/models/auditEvent.model";
 import { User } from "../src/models/user.model";
@@ -84,7 +85,7 @@ function sign(body: string, timestamp: number, secret = SIGNING_SECRET) {
   return `v0=${crypto.createHmac("sha256", secret).update(`v0:${timestamp}:${body}`).digest("hex")}`;
 }
 
-function clickBody(slackUserId: string, actionId: string, verb: "approve" | "reject" = "approve", channelId = ACME_CHANNEL) {
+function clickBody(slackUserId: string, actionId: string, verb: "approve" | "reject" | "approve_plan" | "reject_plan" = "approve", channelId = ACME_CHANNEL) {
   const payload = {
     type: "block_actions",
     user: { id: slackUserId },
@@ -151,7 +152,8 @@ beforeEach(async () => {
   await Workspace.updateOne({ _id: acmeWorkspaceId }, { $set: { slackChannelId: ACME_CHANNEL } });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await settle(); // a message that is still on its way must not land in the next test
   jest.restoreAllMocks();
   mutableEnv.SLACK_BOT_TOKEN = "";
   mutableEnv.SLACK_SIGNING_SECRET = "";
@@ -375,6 +377,45 @@ describe("approving and rejecting in Slack", () => {
     expect(res.status).toBe(200);
     await settle();
     expect(slackCalls).toHaveLength(0);
+  });
+});
+
+describe("plans in Slack", () => {
+  async function sendPlan() {
+    const steps = [
+      { action: "booking.reschedule", params: { bookingCode: "BK-1003", newStartDate: new Date(Date.now() + 50 * 86400000).toISOString().slice(0, 10) } },
+      { action: "notification.sendEmail", params: { customerCode: "CU-103", subject: "Your <new> date", body: "Hello" } },
+    ];
+    const res = await request(app)
+      .post("/api/agent/plans")
+      .set("x-agent-key", acmeAgentKey)
+      .send({ title: "Move Ananya's trip and tell her", steps, onBehalfOf: "Ravi", idempotencyKey: crypto.randomUUID() });
+    const planId = res.body.data.planId as string;
+    await waitFor(async () => Boolean((await ActionPlan.findById(planId).lean())?.slackMessageTs));
+    return planId;
+  }
+  const statusOf = async (planId: string) => (await ActionPlan.findById(planId).lean())?.status;
+
+  it("shows every step in one message, and one click approves them all", async () => {
+    const planId = await sendPlan();
+    expect(callsTo("chat.postMessage")).toHaveLength(1);
+    const blocks = callsTo("chat.postMessage")[0].params.get("blocks")!;
+    expect(blocks).toContain("1. Move booking BK-1003");
+    expect(blocks).toContain("&lt;new&gt;");
+
+    await sendClick(clickBody("U_MANAGER", planId, "approve_plan"));
+    await waitFor(() => callsTo("chat.update").length === 1);
+    expect(await statusOf(planId)).toBe("done");
+    expect(callsTo("chat.update")[0].params.get("blocks")).toContain("every step is done");
+  });
+
+  it("keeps the same rules about who may decide", async () => {
+    const planId = await sendPlan();
+    await sendClick(clickBody("U_AUDITOR", planId, "approve_plan"));
+    await waitFor(() => ephemeralReplies.length === 1);
+    expect(ephemeralReplies[0]).toContain("Only managers and admins");
+    await sendClick(clickBody("U_ADMIN", planId, "reject_plan"));
+    await waitFor(async () => (await statusOf(planId)) === "rejected");
   });
 });
 

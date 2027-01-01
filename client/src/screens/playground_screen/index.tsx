@@ -1,11 +1,12 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { Play, RotateCw, Send } from "lucide-react";
 import { DisplayButton, DisplayPageHeader, DisplayStatusBadge } from "components/display_components";
-import { useCatalog, usePlaygroundAct, usePlaygroundChat, useResetDemo } from "utils/hooks/useAgentGuardQueries";
+import { useCatalog, usePlaygroundAct, usePlaygroundChat, usePlaygroundPlan, useResetDemo } from "utils/hooks/useAgentGuardQueries";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
 import { useAuthStore } from "utils/store/authStore";
-import { AgentAction } from "utils/types";
+import { ActionPlan, AgentAction, CatalogAction } from "utils/types";
+import { ActionForm } from "./ActionForm";
 
 interface Step {
   action: string;
@@ -18,7 +19,10 @@ interface Scenario {
   title: string;
   expect: string;
   steps: Step[];
+  asPlan?: boolean; // sent together, as one plan
 }
+
+const inDays = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
 // Ready-made situations that show each protection. They use the demo company's data.
 const SCENARIOS: Scenario[] = [
@@ -43,6 +47,32 @@ const SCENARIOS: Scenario[] = [
       params: { bookingCode },
       reason: "Bulk cleanup",
     })),
+  },
+  {
+    id: "plan",
+    title: "Send a plan: three steps, one approval",
+    expect: "Waits once in Approvals. After you approve, the steps run in order.",
+    asPlan: true,
+    steps: [
+      { action: "booking.reschedule", params: { bookingCode: "BK-1003", newStartDate: inDays(45) }, reason: "Ananya asked for later dates" },
+      { action: "booking.applyDiscount", params: { bookingCode: "BK-1003", percent: 10 }, reason: "Thank you for waiting" },
+      {
+        action: "notification.sendEmail",
+        params: { customerCode: "CU-103", subject: "Your Hampi tour has new dates", body: "Hello Ananya, your tour is moved and you have 10% off." },
+        reason: "Tell the customer",
+      },
+    ],
+  },
+  {
+    id: "plan-fails",
+    title: "Send a plan that goes wrong halfway",
+    expect: "Step 3 cancels the same booking twice, so it fails. AgentGuard then puts steps 2 and 1 back.",
+    asPlan: true,
+    steps: [
+      { action: "booking.reschedule", params: { bookingCode: "BK-1007", newStartDate: inDays(50) }, reason: "New dates" },
+      { action: "booking.cancel", params: { bookingCode: "BK-1007" }, reason: "Customer changed their mind" },
+      { action: "booking.cancel", params: { bookingCode: "BK-1007" }, reason: "The agent repeats itself" },
+    ],
   },
   {
     id: "big-discount",
@@ -80,8 +110,38 @@ interface LogEntry {
   key: string;
   label: string;
   outcome: AgentAction | null;
+  plan?: ActionPlan;
   error: string | null;
 }
+
+const PlanResult = ({ plan }: { plan: ActionPlan }) => (
+  <li className="px-4 py-3">
+    <div className="flex items-start justify-between gap-4">
+      <p className="font-serif">{plan.title}</p>
+      <DisplayStatusBadge status={plan.status} />
+    </div>
+    <ol className="mt-2 flex flex-col gap-1.5 border-l-2 border-line pl-3 text-sm">
+      {plan.steps.map((step, index) => (
+        <li key={step.id} className="flex items-start justify-between gap-3">
+          <span className="text-ink-soft">
+            {index + 1}. {step.summary}
+          </span>
+          <DisplayStatusBadge status={step.status} />
+        </li>
+      ))}
+    </ol>
+    {plan.status === "denied" && <p className="mt-2 text-sm text-refused">{plan.decisionReasons.join(" ")}</p>}
+    {plan.errorMessage && <p className="mt-2 text-sm text-undone">{plan.errorMessage}</p>}
+    {plan.status === "pending_approval" && (
+      <p className="mt-2 text-sm text-waiting">
+        Nothing has run yet.{" "}
+        <Link to="/approvals" className="font-semibold underline">
+          Open Approvals
+        </Link>
+      </p>
+    )}
+  </li>
+);
 
 const ResultLine = ({ entry }: { entry: LogEntry }) => (
   <li className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -110,27 +170,17 @@ export const PlaygroundScreen = () => {
   const user = useAuthStore((state) => state.user);
   const { data: catalog } = useCatalog();
   const act = usePlaygroundAct();
+  const sendPlan = usePlaygroundPlan();
   const chat = usePlaygroundChat();
   const reset = useResetDemo();
 
   const [onBehalfOf, setOnBehalfOf] = useState("Ravi (support team)");
   const [log, setLog] = useState<LogEntry[]>([]);
   const [runningScenario, setRunningScenario] = useState<string | null>(null);
-  const [manualAction, setManualAction] = useState("");
-  const [manualParams, setManualParams] = useState("{}");
-  const [manualReason, setManualReason] = useState("");
-  const [manualError, setManualError] = useState("");
   const [instruction, setInstruction] = useState("");
   const [agentReply, setAgentReply] = useState("");
 
   const actions = catalog?.actions || [];
-
-  useEffect(() => {
-    if (!manualAction && actions.length) {
-      setManualAction(actions[0].key);
-      setManualParams(JSON.stringify(actions[0].exampleParams, null, 2));
-    }
-  }, [actions, manualAction]);
 
   const sendStep = async (step: Step, label: string) => {
     try {
@@ -144,6 +194,18 @@ export const PlaygroundScreen = () => {
   // Steps run one after another, like a real agent, and each result appears as it lands.
   const runScenario = async (scenario: Scenario) => {
     setRunningScenario(scenario.id);
+    if (scenario.asPlan) {
+      const key = `${Date.now()}-${Math.random()}`;
+      const title = scenario.id === "plan" ? "Move Ananya's tour, thank her and tell her" : "Change Sneha's trek";
+      try {
+        const response = await sendPlan.mutateAsync({ title, steps: scenario.steps, onBehalfOf });
+        setLog((current) => [{ key, label: title, outcome: null, plan: response.data, error: null }, ...current]);
+      } catch (error) {
+        setLog((current) => [{ key, label: title, outcome: null, error: getErrorMessage(error) }, ...current]);
+      }
+      setRunningScenario(null);
+      return;
+    }
     for (const step of scenario.steps) {
       const label = `${step.action} ${JSON.stringify(step.params)}`;
       const entry = await sendStep(step, label);
@@ -152,17 +214,8 @@ export const PlaygroundScreen = () => {
     setRunningScenario(null);
   };
 
-  const sendManual = async (event: FormEvent) => {
-    event.preventDefault();
-    setManualError("");
-    let params: Record<string, unknown>;
-    try {
-      params = JSON.parse(manualParams);
-    } catch {
-      setManualError("The details must be valid JSON, like the example.");
-      return;
-    }
-    const entry = await sendStep({ action: manualAction, params, reason: manualReason }, `${manualAction} ${manualParams}`);
+  const sendManual = async (action: CatalogAction, params: Record<string, unknown>, reason: string) => {
+    const entry = await sendStep({ action: action.key, params, reason }, action.label);
     setLog((current) => [entry, ...current]);
   };
 
@@ -190,20 +243,25 @@ export const PlaygroundScreen = () => {
         title="Try an agent"
         description="Send actions as a demo AI agent and watch AgentGuard decide. Everything here uses the same checks as a real agent."
         actions={
-          user?.role === "admin" && (
+          (user?.role === "admin" || user?.practiceCopy) && (
             <DisplayButton
               variant="ghost"
               icon={<RotateCw className="h-4 w-4" aria-hidden />}
               loading={reset.isPending}
               onClick={() => reset.mutate(undefined, { onSuccess: () => setLog([]) })}
             >
-              Reset demo data
+              {user?.practiceCopy ? "Start over" : "Reset demo data"}
             </DisplayButton>
           )
         }
       />
 
       <p className="mb-6 text-sm"><Link to="/walkthrough" className="font-semibold text-brand underline">Start the guided approval and undo walkthrough →</Link></p>
+      {user?.practiceCopy && (
+        <p className="mb-6 max-w-2xl text-sm text-ink-soft">
+          This is your own practice company. If a booking was already used, press <strong>Start over</strong> and everything goes back to the beginning.
+        </p>
+      )}
       <div className="mb-6 max-w-sm">
         <label htmlFor="on-behalf" className="field-label">
           The agent is working for
@@ -265,47 +323,8 @@ export const PlaygroundScreen = () => {
 
           <section>
             <h2 className="text-lg font-semibold">Send any action</h2>
-            <form onSubmit={sendManual} className="mt-3 flex flex-col gap-3 rounded-lg border border-line bg-sheet p-4">
-              <div>
-                <label htmlFor="manual-action" className="field-label">
-                  Action
-                </label>
-                <select
-                  id="manual-action"
-                  className="field-input"
-                  value={manualAction}
-                  onChange={(event) => {
-                    setManualAction(event.target.value);
-                    const found = actions.find((item) => item.key === event.target.value);
-                    if (found) setManualParams(JSON.stringify(found.exampleParams, null, 2));
-                  }}
-                >
-                  {actions.map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="manual-params" className="field-label">
-                  Details (JSON)
-                </label>
-                <textarea id="manual-params" className="field-input min-h-[96px] font-mono text-sm" value={manualParams} onChange={(event) => setManualParams(event.target.value)} />
-              </div>
-              <div>
-                <label htmlFor="manual-reason" className="field-label">
-                  Agent's reason
-                </label>
-                <input id="manual-reason" className="field-input" value={manualReason} onChange={(event) => setManualReason(event.target.value)} placeholder="Customer asked in chat" />
-              </div>
-              {manualError && <p className="text-sm text-refused">{manualError}</p>}
-              <div>
-                <DisplayButton type="submit" variant="primary" loading={act.isPending && !runningScenario} disabled={!onBehalfOf.trim()}>
-                  Send to AgentGuard
-                </DisplayButton>
-              </div>
-            </form>
+            <p className="mt-1 text-sm text-ink-soft">Choose what the agent should ask for, and fill in the boxes.</p>
+            <ActionForm actions={actions} sending={act.isPending && !runningScenario} disabled={!onBehalfOf.trim() || Boolean(runningScenario)} onSend={sendManual} />
           </section>
         </div>
 
@@ -317,9 +336,7 @@ export const PlaygroundScreen = () => {
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-sheet">
-              {log.map((entry) => (
-                <ResultLine key={entry.key} entry={entry} />
-              ))}
+              {log.map((entry) => (entry.plan ? <PlanResult key={entry.key} plan={entry.plan} /> : <ResultLine key={entry.key} entry={entry} />))}
             </ul>
           )}
         </section>

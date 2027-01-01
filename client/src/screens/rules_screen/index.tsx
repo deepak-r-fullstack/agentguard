@@ -13,7 +13,9 @@ import { describeCondition, describeDailyLimit, EFFECT_LABEL } from "utils/helpe
 import { useAuthStore } from "utils/store/authStore";
 import { CatalogAction, Decision, Policy, PolicyInput } from "utils/types";
 import { ApprovalExpiryCard } from "./ApprovalExpiryCard";
+import { ReadyMadeRules } from "./ReadyMadeRules";
 import { RuleEditor } from "./RuleEditor";
+import { SafetyStopCard } from "./SafetyStopCard";
 
 const EFFECT_STYLE: Record<Decision, string> = {
   allow: "bg-done-tint text-done",
@@ -146,6 +148,11 @@ export const RulesScreen = () => {
       />
 
       <ApprovalExpiryCard isAdmin={isAdmin} />
+      <SafetyStopCard isAdmin={isAdmin} />
+
+      {isAdmin && editor.mode === "closed" && policies && actions.length > 0 && (
+        <ReadyMadeRules catalog={actions} policies={policies} />
+      )}
 
       {isAdmin && editor.mode === "closed" && (
         <form onSubmit={requestDraft} className="mb-8 rounded-lg border border-line bg-sheet p-5">
@@ -187,6 +194,7 @@ export const RulesScreen = () => {
           <RuleEditor
             key={editor.mode === "edit" ? editor.policy.id : JSON.stringify(editor.initial || {})}
             catalog={actions}
+            policyId={editor.mode === "edit" ? editor.policy.id : undefined}
             initial={editor.mode === "edit" ? editor.policy : editor.initial}
             issues={editor.mode === "new" ? editor.issues : []}
             saving={save.isPending}

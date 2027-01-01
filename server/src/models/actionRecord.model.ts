@@ -29,6 +29,18 @@ const replayRecordingSchema = new Schema(
   { _id: false }
 );
 
+// Set when this action is one step of a plan (see actionPlan.model). The title and the count are kept here too,
+// so a list can show "Step 2 of 3" without reading the plan.
+const planStepSchema = new Schema(
+  {
+    id: { type: Schema.Types.ObjectId, ref: "ActionPlan", required: true },
+    step: { type: Number, required: true }, // 1, 2, 3...
+    of: { type: Number, required: true },
+    title: { type: String, required: true },
+  },
+  { _id: false }
+);
+
 // One document per action an agent asked for. It holds everything needed to
 // explain the decision later and to undo the change.
 const actionRecordSchema = new Schema(
@@ -65,6 +77,7 @@ const actionRecordSchema = new Schema(
     // "guided_booking" for the portfolio walkthrough's practice booking; empty for everything else.
     demoJourney: { type: String, default: "" },
     replayRecording: { type: replayRecordingSchema, default: undefined },
+    plan: { type: planStepSchema, default: undefined },
     // Same key twice = same action. Unique per workspace + agent.
     idempotencyKey: { type: String, required: true },
   },
@@ -77,6 +90,9 @@ actionRecordSchema.index({ workspaceId: 1, action: 1, createdAt: -1 });
 // The background jobs look for waiting requests that are overdue and for actions stuck mid-run.
 actionRecordSchema.index({ status: 1, expiresAt: 1 });
 actionRecordSchema.index({ status: 1, updatedAt: 1 });
+actionRecordSchema.index({ "plan.id": 1, "plan.step": 1 }, { partialFilterExpression: { "plan.id": { $exists: true } } });
+// The safety stop counts one agent's latest requests.
+actionRecordSchema.index({ workspaceId: 1, agentId: 1, createdAt: -1 });
 
 export type ActionRecordDoc = InferSchemaType<typeof actionRecordSchema> & {
   _id: Types.ObjectId;

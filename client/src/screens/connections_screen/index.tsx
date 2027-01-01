@@ -1,31 +1,11 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Send } from "lucide-react";
-import { DisplayButton, DisplayError, DisplayLoading, DisplayPageHeader } from "components/display_components";
+import { Check, Send } from "lucide-react";
+import { DisplayButton, DisplayCopyBox, DisplayError, DisplayLoading, DisplayPageHeader } from "components/display_components";
 import { useConnections, useSaveSlackChannel, useSendSlackTest } from "utils/hooks/useAgentGuardQueries";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
-import { showToast } from "utils/store/toastStore";
+import { API_ADDRESS } from "utils/helper_functions/apiAddress";
 
-// Where the app is served is also where agents reach it, unless the API lives on its own address.
-const apiBase = (import.meta.env.VITE_API_URL || `${window.location.origin}/api`).replace(/\/$/, "");
-const MCP_ADDRESS = `${apiBase}/mcp`;
-
-const copyText = async (text: string, doneMessage: string) => {
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(doneMessage);
-  } catch {
-    showToast("Could not copy. Select the text and copy it by hand.", "error");
-  }
-};
-
-const CodeLine = ({ text, copiedMessage }: { text: string; copiedMessage: string }) => (
-  <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-start">
-    <code className="block flex-1 overflow-x-auto whitespace-pre rounded-md bg-ink px-3 py-2 text-xs leading-relaxed text-white">{text}</code>
-    <DisplayButton icon={<Copy className="h-4 w-4" aria-hidden />} onClick={() => copyText(text, copiedMessage)}>
-      Copy
-    </DisplayButton>
-  </div>
-);
+const MCP_ADDRESS = `${API_ADDRESS}/mcp`;
 
 // Admins connect AI agents (MCP) and choose where approval requests appear (Slack).
 export const ConnectionsScreen = () => {
@@ -58,11 +38,11 @@ export const ConnectionsScreen = () => {
         </p>
 
         <h3 className="mt-5 font-semibold">1. Your AgentGuard address</h3>
-        <CodeLine text={MCP_ADDRESS} copiedMessage="Address copied." />
+        <DisplayCopyBox text={MCP_ADDRESS} copiedMessage="Address copied." />
 
         <h3 className="mt-5 font-semibold">2. Get a key for the agent</h3>
         <p className="mt-1 text-ink-soft">
-          Open <strong>Agent keys</strong> in the menu and create a key. Copy it right away, because it is only shown once.
+          Open <strong>Agents</strong> in the menu and add your agent. Copy it right away, because it is only shown once.
         </p>
 
         <h3 className="mt-5 font-semibold">3. Add AgentGuard to your AI tool</h3>
@@ -70,7 +50,7 @@ export const ConnectionsScreen = () => {
           Choose "add an MCP server" in your tool, paste the address, and send the key as a header named <strong>Authorization</strong> with the value{" "}
           <strong>Bearer</strong> followed by a space and your key. For Claude Code, you can paste this one line instead (replace YOUR_AGENT_KEY):
         </p>
-        <CodeLine text={claudeCommand} copiedMessage="Command copied." />
+        <DisplayCopyBox text={claudeCommand} copiedMessage="Command copied." />
       </section>
 
       {data && (

@@ -4,6 +4,7 @@ import { DisplayToasts } from "components/display_components";
 import { useAuthStore } from "utils/store/authStore";
 import { UserRole } from "utils/types";
 import { LoginScreen } from "screens/login_screen";
+import { HomeScreen } from "screens/home_screen";
 import { ApprovalsScreen } from "screens/approvals_screen";
 import { ActivityScreen } from "screens/activity_screen";
 import { RulesScreen } from "screens/rules_screen";
@@ -17,7 +18,7 @@ import { TeamScreen } from "screens/team_screen";
 
 const RequireRole = ({ roles, children }: { roles: UserRole[]; children: JSX.Element }) => {
   const user = useAuthStore((state) => state.user);
-  return user && roles.includes(user.role) ? children : <Navigate to="/approvals" replace />;
+  return user && roles.includes(user.role) ? children : <Navigate to="/home" replace />;
 };
 
 export const App = () => {
@@ -29,6 +30,7 @@ export const App = () => {
         <Routes>
           <Route element={<AppLayout />}>
             <Route path="/walkthrough" element={<RequireRole roles={["admin", "manager"]}><WalkthroughScreen /></RequireRole>} />
+            <Route path="/home" element={<HomeScreen />} />
             <Route path="/approvals" element={<ApprovalsScreen />} />
             <Route path="/activity" element={<ActivityScreen />} />
             <Route path="/rules" element={<RulesScreen />} />
@@ -66,7 +68,7 @@ export const App = () => {
                 </RequireRole>
               }
             />
-            <Route path="*" element={<Navigate to="/approvals" replace />} />
+            <Route path="*" element={<Navigate to="/home" replace />} />
           </Route>
         </Routes>
       ) : (

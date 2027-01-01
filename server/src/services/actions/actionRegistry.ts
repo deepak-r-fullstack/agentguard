@@ -33,6 +33,15 @@ export interface RuleField {
   type: "number" | "string" | "boolean";
 }
 
+// One box in a form for this action's params, so people never have to write JSON.
+export interface InputField {
+  name: string; // the param it fills in, e.g. "bookingCode"
+  label: string; // what a person sees
+  type: "booking" | "customer" | "number" | "date" | "email" | "text" | "longText"; // booking and customer become pick lists
+  min?: number;
+  max?: number; // the biggest number, or the longest text
+}
+
 export interface PreparedAction {
   facts: Record<string, unknown>;
   summary: string;
@@ -45,6 +54,7 @@ export interface ActionDefinition<P = any, S = any> {
   irreversible: boolean;
   requiresApproval?: boolean;
   paramsSchema: z.ZodType<P>;
+  inputFields: InputField[]; // every param the schema accepts, in the order a person fills them in
   ruleFields: RuleField[];
   // Which facts / result fields are money, so agents always get them with their currency.
   moneyFields: MoneyFields;
@@ -99,6 +109,7 @@ const cancelBooking: ActionDefinition<CancelBookingParams, CancelBookingSnapshot
   irreversible: false,
   paramsSchema: cancelBookingParams,
   exampleParams: { bookingCode: "BK-1001" },
+  inputFields: [{ name: "bookingCode", label: "Booking", type: "booking" }],
   moneyFields: { facts: ["amount"], result: ["refundAmount"] },
   ruleFields: [
     { path: "facts.amount", label: "Refund amount (₹)", type: "number" },
@@ -170,7 +181,14 @@ const rescheduleBooking: ActionDefinition<RescheduleBookingParams, RescheduleSna
   description: "Moves a confirmed booking to a new start date.",
   irreversible: false,
   paramsSchema: rescheduleBookingParams,
-  exampleParams: { bookingCode: "BK-1002", newStartDate: "2026-12-20" },
+  // A getter, so the example date is always in the future.
+  get exampleParams() {
+    return { bookingCode: "BK-1002", newStartDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) };
+  },
+  inputFields: [
+    { name: "bookingCode", label: "Booking", type: "booking" },
+    { name: "newStartDate", label: "New start date", type: "date" },
+  ],
   moneyFields: { facts: ["amount"], result: [] },
   ruleFields: [
     { path: "facts.amount", label: "Booking amount (₹)", type: "number" },
@@ -246,6 +264,10 @@ const applyDiscount: ActionDefinition<ApplyDiscountParams, DiscountSnapshot> = {
   irreversible: false,
   paramsSchema: applyDiscountParams,
   exampleParams: { bookingCode: "BK-1003", percent: 10 },
+  inputFields: [
+    { name: "bookingCode", label: "Booking", type: "booking" },
+    { name: "percent", label: "Discount (%)", type: "number", min: 1, max: 100 },
+  ],
   moneyFields: { facts: ["amount", "discountAmount"], result: ["newAmount"] },
   ruleFields: [
     { path: "facts.percent", label: "Discount (%)", type: "number" },
@@ -322,6 +344,10 @@ const updateCustomerEmail: ActionDefinition<UpdateEmailParams, UpdateEmailSnapsh
   irreversible: false,
   paramsSchema: updateEmailParams,
   exampleParams: { customerCode: "CU-101", email: "priya.new@example.com" },
+  inputFields: [
+    { name: "customerCode", label: "Customer", type: "customer" },
+    { name: "email", label: "New email", type: "email" },
+  ],
   moneyFields: { facts: [], result: [] },
   ruleFields: [
     { path: "facts.sameDomain", label: "New email has the same domain", type: "boolean" },
@@ -379,6 +405,11 @@ const sendCustomerEmail: ActionDefinition<SendEmailParams> = {
   irreversible: true,
   paramsSchema: sendEmailParams,
   exampleParams: { customerCode: "CU-101", subject: "Your booking", body: "Hello! Your booking is confirmed." },
+  inputFields: [
+    { name: "customerCode", label: "Customer", type: "customer" },
+    { name: "subject", label: "Subject", type: "text", max: 150 },
+    { name: "body", label: "Message", type: "longText", max: 5000 },
+  ],
   moneyFields: { facts: [], result: [] },
   ruleFields: [...COMMON_FIELDS],
   async prepare(params, ctx) {
@@ -441,6 +472,7 @@ export function describeActionCatalog() {
     irreversible: definition.irreversible,
     canUndo: Boolean(definition.undo),
     ruleFields: definition.ruleFields,
+    inputFields: definition.inputFields,
     exampleParams: definition.exampleParams,
   }));
 }

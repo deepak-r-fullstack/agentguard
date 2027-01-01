@@ -9,6 +9,7 @@ import { policyInputSchema } from "../services/policy/policySchemas";
 import * as authController from "../controllers/auth.controller";
 import * as agentApiController from "../controllers/agentApi.controller";
 import * as actionsController from "../controllers/actions.controller";
+import * as plansController from "../controllers/plans.controller";
 import * as policiesController from "../controllers/policies.controller";
 import * as auditController from "../controllers/audit.controller";
 import * as agentsController from "../controllers/agents.controller";
@@ -49,6 +50,14 @@ router.post(
   validateRequest(agentApiController.agentActionRequestSchema),
   asyncHandler(agentApiController.submitAgentAction)
 );
+router.post(
+  "/agent/plans",
+  agentLimiter,
+  authenticateAgent,
+  validateRequest(agentApiController.agentPlanRequestSchema),
+  asyncHandler(agentApiController.submitAgentPlan)
+);
+router.get("/agent/plans/:id", agentLimiter, authenticateAgent, asyncHandler(agentApiController.getAgentPlanStatus));
 router.get("/agent/actions/:id", agentLimiter, authenticateAgent, asyncHandler(agentApiController.getAgentActionStatus));
 
 // ---------- agents: MCP (Model Context Protocol), same guard behind it ----------
@@ -63,6 +72,14 @@ router.get(
   validateRequest(actionsController.listActionsQuerySchema, "query"),
   asyncHandler(actionsController.getActions)
 );
+router.get("/home", authenticateUser, validateRequest(actionsController.homeQuerySchema, "query"), asyncHandler(actionsController.getHome));
+router.post(
+  "/actions/undo-group",
+  authenticateUser,
+  authorizeRoles("admin", "manager"),
+  validateRequest(actionsController.undoGroupSchema),
+  asyncHandler(actionsController.undoGroup)
+);
 router.get("/actions/stats", authenticateUser, asyncHandler(actionsController.getActionStats));
 router.get("/actions/:id", authenticateUser, asyncHandler(actionsController.getActionDetail));
 router.post("/actions/:id/approve", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(actionsController.approve));
@@ -75,6 +92,19 @@ router.post(
 );
 router.post("/actions/:id/undo", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(actionsController.undo));
 
+// ---------- people: plans (several actions, one decision) ----------
+router.get("/plans", authenticateUser, validateRequest(plansController.listPlansQuerySchema, "query"), asyncHandler(plansController.getPlans));
+router.get("/plans/:id", authenticateUser, asyncHandler(plansController.getPlanDetail));
+router.post("/plans/:id/approve", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(plansController.approve));
+router.post(
+  "/plans/:id/reject",
+  authenticateUser,
+  authorizeRoles("admin", "manager"),
+  validateRequest(actionsController.rejectActionSchema),
+  asyncHandler(plansController.reject)
+);
+router.post("/plans/:id/undo", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(plansController.undo));
+
 // ---------- people: rules ----------
 router.get("/policies", authenticateUser, asyncHandler(policiesController.getPolicies));
 router.get("/policies/catalog", authenticateUser, asyncHandler(policiesController.getCatalog));
@@ -84,6 +114,13 @@ router.post(
   authorizeRoles("admin"),
   validateRequest(policiesController.draftPolicySchema),
   asyncHandler(policiesController.draftPolicy)
+);
+router.post(
+  "/policies/test",
+  authenticateUser,
+  authorizeRoles("admin"),
+  validateRequest(policiesController.testPolicySchema),
+  asyncHandler(policiesController.testPolicy)
 );
 router.post(
   "/policies",
@@ -117,7 +154,7 @@ router.get(
   asyncHandler(auditController.exportAuditCsv)
 );
 
-// ---------- people: settings (how long approvals wait) ----------
+// ---------- people: settings (how long approvals wait, the safety stop) ----------
 router.get("/settings/approvals", authenticateUser, asyncHandler(settingsController.getApprovalSettings));
 router.put(
   "/settings/approvals",
@@ -127,9 +164,21 @@ router.put(
   asyncHandler(settingsController.saveApprovalSettings)
 );
 
+router.get("/settings/safety-stop", authenticateUser, asyncHandler(settingsController.getSafetyStop));
+router.put(
+  "/settings/safety-stop",
+  authenticateUser,
+  authorizeRoles("admin"),
+  validateRequest(settingsController.safetyStopSchema),
+  asyncHandler(settingsController.saveSafetyStop)
+);
+
 // ---------- people: agent keys ----------
 router.get("/agents", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.getAgents));
+router.post("/agents", authenticateUser, authorizeRoles("admin"), validateRequest(agentsController.addAgentSchema), asyncHandler(agentsController.add));
 router.post("/agents/:id/rotate-key", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.rotateKey));
+router.post("/agents/:id/pause", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.pause));
+router.post("/agents/:id/resume", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.resume));
 
 // ---------- people: team (admin adds and manages people, no database needed) ----------
 router.get("/team", authenticateUser, authorizeRoles("admin"), asyncHandler(teamController.getTeam));
@@ -169,6 +218,7 @@ router.post(
 );
 
 // ---------- demo ----------
+router.post("/demo/session", demoOnly, loginLimiter, validateRequest(demoController.practiceSignInSchema), asyncHandler(demoController.practiceSignIn));
 // Separate from agent traffic: limits practice-data creation without slowing ordinary approvals.
 const walkthroughLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: isTest ? 1000 : 10, standardHeaders: true, legacyHeaders: false });
 router.post(
@@ -192,7 +242,7 @@ router.post(
 router.get("/demo/walkthrough/actions/:id/recording", demoOnly, authenticateUser, asyncHandler(demoController.getGuidedRecording));
 router.get("/demo/recording", demoOnly, authenticateUser, asyncHandler(demoController.getRecordingStatus));
 router.get("/demo/company", authenticateUser, asyncHandler(demoController.getCompanyData));
-router.post("/demo/reset", demoOnly, authenticateUser, authorizeRoles("admin"), asyncHandler(demoController.resetDemo));
+router.post("/demo/reset", demoOnly, authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(demoController.resetDemo));
 router.post(
   "/demo/playground/act",
   demoOnly,
@@ -200,6 +250,14 @@ router.post(
   authorizeRoles("admin", "manager"),
   validateRequest(demoController.playgroundActionSchema),
   asyncHandler(demoController.playgroundAct)
+);
+router.post(
+  "/demo/playground/plan",
+  demoOnly,
+  authenticateUser,
+  authorizeRoles("admin", "manager"),
+  validateRequest(demoController.playgroundPlanSchema),
+  asyncHandler(demoController.playgroundPlan)
 );
 router.post(
   "/demo/playground/chat",

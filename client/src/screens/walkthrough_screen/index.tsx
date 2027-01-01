@@ -6,6 +6,7 @@ import { useActionDecision, useActionDetail, useCompanyData, useGuidedRecording 
 import { demoService } from "utils/services/api_services/agentguard_service";
 import { getErrorMessage, isNotFoundError } from "utils/services/api_services/apiClient";
 import { formatMoney } from "utils/helper_functions/format";
+import { newUuid } from "utils/helper_functions/visitor";
 import { useAuthStore } from "utils/store/authStore";
 import { GuidedRecordingStatus } from "utils/types";
 
@@ -15,16 +16,6 @@ import { GuidedRecordingStatus } from "utils/types";
 // visitors use. The booking and the action live in the address, so a refresh or a sign-in comes back to the same journey.
 
 const UNSUCCESSFUL = ["denied", "expired", "rejected", "failed"];
-
-// One id per "Prepare my booking" click. crypto.randomUUID needs a secure page, so there is a fallback.
-function newAttemptId() {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
 
 type StepState = "done" | "current" | "upcoming";
 
@@ -124,7 +115,7 @@ export const WalkthroughScreen = () => {
   const start = async () => {
     setError("");
     setStarting(true);
-    attemptRef.current = attemptRef.current || newAttemptId();
+    attemptRef.current = attemptRef.current || newUuid();
     try {
       const response = await demoService.startWalkthrough(attemptRef.current);
       attemptRef.current = null;
@@ -169,8 +160,9 @@ export const WalkthroughScreen = () => {
         description="Follow one booking from an AI agent's request to your approval, its recording, and Undo. It uses practice data: no emails or payments leave this demo."
       />
       <p className="mb-6 max-w-2xl text-sm text-ink-soft">
-        Each attempt creates its own booking. Company rules and daily limits are shared with other visitors, so a busy demo may refuse a request; starting again never
-        resets anyone else’s data.
+        {user?.practiceCopy
+          ? "This is your own practice company, so nothing you do here affects other visitors. Each attempt creates a new booking."
+          : "Each attempt creates its own booking. Company rules and daily limits are shared with other visitors, so a busy demo may refuse a request; starting again never resets anyone else’s data."}
       </p>
       {error && <DisplayError message={error} />}
       {actionId && isNotFoundError(actionError) && (

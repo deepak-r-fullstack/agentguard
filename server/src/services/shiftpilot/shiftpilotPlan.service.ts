@@ -75,6 +75,7 @@ export const shiftpilotPlanAction: ActionDefinition<Params, Snapshot> = {
   ],
   moneyFields: { facts: [], result: [] },
   exampleParams: { proposalId: "65f0c0ffee0000000000abcd" },
+  inputFields: [{ name: "proposalId", label: "ShiftPilot plan id", type: "text", max: 24 }],
   async prepare(params, ctx) {
     await assertSunrise(ctx);
     const facts = await shiftpilot(`/api/internal/plans/${params.proposalId}/facts`, "GET");

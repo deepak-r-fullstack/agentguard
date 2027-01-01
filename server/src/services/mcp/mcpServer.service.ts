@@ -7,6 +7,8 @@ import { AgentDoc } from "../../models/agent.model";
 import { logger, serializeError } from "../../utils/logger";
 import { ActionDefinition, listActionDefinitions } from "../actions/actionRegistry";
 import { describeForAgent, getAction, requestAction } from "../actions/guard.service";
+import { describePlanForAgent, getPlan, requestPlan } from "../actions/plan.service";
+import { MAX_PLAN_STEPS, MIN_PLAN_STEPS } from "../../constants";
 
 // ---------------------------------------------------------------------------
 // MCP (Model Context Protocol) front door for AI agents.
@@ -20,6 +22,8 @@ import { describeForAgent, getAction, requestAction } from "../actions/guard.ser
 type AgentIdentity = Pick<AgentDoc, "_id" | "workspaceId" | "name">;
 
 const GET_ACTION_STATUS_TOOL = "get_action_status";
+const SUBMIT_PLAN_TOOL = "submit_plan";
+const GET_PLAN_STATUS_TOOL = "get_plan_status";
 
 // Same rules as the REST API, so both doors accept exactly the same requests.
 const commonInput = {
@@ -149,16 +153,89 @@ function registerStatusTool(server: McpServer, agent: AgentIdentity) {
   );
 }
 
+// ---------- plans: several actions, one decision, all or nothing ----------
+
+const planStatusInput = z.object({ planId: z.string().trim().min(1).max(100).describe("The planId returned when you sent the plan.") }).strict();
+
+async function toMcpPlan(plan: Parameters<typeof describePlanForAgent>[0]) {
+  const response = await describePlanForAgent(plan);
+  if (response.status !== "pending_approval") return response;
+  return { ...response, message: `Waiting for a person to approve the whole plan. Nothing has run yet. Check again later with the ${GET_PLAN_STATUS_TOOL} tool.` };
+}
+
+function registerPlanTools(server: McpServer, agent: AgentIdentity) {
+  const actionKeys = listActionDefinitions().map((definition) => definition.key) as [string, ...string[]];
+  const planInput = z
+    .object({
+      title: z.string().trim().min(3).max(120).describe("A short name a person can read, e.g. Move Ravi's trip and tell him."),
+      steps: z
+        .array(
+          z
+            .object({
+              action: z.enum(actionKeys).describe("The action to do in this step."),
+              params: z.record(z.unknown()).describe("The same details that action's own tool takes."),
+              reason: z.string().trim().max(500).optional(),
+            })
+            .strict()
+        )
+        .min(MIN_PLAN_STEPS)
+        .max(MAX_PLAN_STEPS)
+        .describe("In the order they must happen. A step that cannot be undone, like an email, must be the last one."),
+      ...commonInput,
+    })
+    .strict();
+
+  registerTool(
+    server,
+    SUBMIT_PLAN_TOOL,
+    {
+      title: "Send a plan",
+      description:
+        "Use this when several actions belong together. A person approves the whole plan once, the steps run in order, and if one fails the steps before it are put back. For a single action, use that action's own tool.",
+      inputSchema: planInput,
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      try {
+        return jsonResult(await toMcpPlan(await requestPlan(agent, args as z.infer<typeof planInput>)));
+      } catch (err) {
+        return errorResult(err, SUBMIT_PLAN_TOOL);
+      }
+    }
+  );
+  registerTool(
+    server,
+    GET_PLAN_STATUS_TOOL,
+    {
+      title: "Check a plan's status",
+      description: "Checks what happened to a plan you sent earlier, step by step.",
+      inputSchema: planStatusInput,
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ planId }) => {
+      try {
+        const plan = await getPlan(agent.workspaceId as Types.ObjectId, String(planId));
+        if (String(plan.plan.agentId) !== String(agent._id)) throw new ForbiddenError();
+        return jsonResult(await toMcpPlan(plan));
+      } catch (err) {
+        return errorResult(err, GET_PLAN_STATUS_TOOL);
+      }
+    }
+  );
+}
+
 export function createMcpServer(agent: AgentIdentity): McpServer {
   const server = new McpServer(
     { name: "agentguard", version: "1.0.0" },
     {
       instructions:
         "AgentGuard checks every action against company rules. Some actions run straight away, some wait for a person to approve, and some are refused. " +
-        `If an action is waiting, use ${GET_ACTION_STATUS_TOOL} later. If it is refused, do not retry; tell the person why.`,
+        `If an action is waiting, use ${GET_ACTION_STATUS_TOOL} later. If it is refused, do not retry; tell the person why. ` +
+        `When several actions belong together, send them as one plan with ${SUBMIT_PLAN_TOOL}.`,
     }
   );
   for (const definition of listActionDefinitions()) registerActionTool(server, agent, definition);
   registerStatusTool(server, agent);
+  registerPlanTools(server, agent);
   return server;
 }

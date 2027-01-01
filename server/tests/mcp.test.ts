@@ -74,7 +74,7 @@ describe("MCP protocol", () => {
     expect(res.body.result.capabilities.tools).toBeDefined();
   });
 
-  it("lists one tool per action plus get_action_status, with the right hints", async () => {
+  it("lists one tool per action plus the plan and status tools, with the right hints", async () => {
     const res = await mcpRequest("tools/list", {});
     expect(res.status).toBe(200);
     const tools = res.body.result.tools as { name: string; annotations: Record<string, boolean>; inputSchema: { properties: object; required: string[] } }[];
@@ -87,7 +87,9 @@ describe("MCP protocol", () => {
         "booking_reschedule",
         "customer_updateEmail",
         "get_action_status",
+        "get_plan_status",
         "notification_sendEmail",
+        "submit_plan",
       ].sort()
     );
     // Dots become "_"; the action's own fields sit next to the common ones.

@@ -1,4 +1,4 @@
-import { ActionStatus, ConditionOperator, Decision, PolicyCondition, PolicyDailyLimit, RuleField } from "utils/types";
+import { ActionStatus, PlanStatus, ConditionOperator, Decision, PolicyCondition, PolicyDailyLimit, RuleField } from "utils/types";
 
 export function formatMoney(amount: number) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
@@ -38,7 +38,7 @@ export function timeUntil(value: string) {
 }
 
 // Words people see for each status. Kept in one place so every screen says the same thing.
-export const STATUS_META: Record<ActionStatus, { label: string; tone: "done" | "waiting" | "refused" | "undone" | "neutral" }> = {
+export const STATUS_META: Record<ActionStatus | PlanStatus, { label: string; tone: "done" | "waiting" | "refused" | "undone" | "neutral" }> = {
   pending_approval: { label: "Waiting for you", tone: "waiting" },
   executing: { label: "Running", tone: "neutral" },
   done: { label: "Done", tone: "done" },
@@ -48,6 +48,10 @@ export const STATUS_META: Record<ActionStatus, { label: string; tone: "done" | "
   failed: { label: "Failed", tone: "refused" },
   undoing: { label: "Undoing", tone: "neutral" },
   undone: { label: "Undone", tone: "undone" },
+  planned: { label: "Not run yet", tone: "neutral" },
+  skipped: { label: "Not run", tone: "neutral" },
+  rolled_back: { label: "Stopped and put back", tone: "undone" },
+  needs_attention: { label: "Please check", tone: "refused" },
 };
 
 export const EFFECT_LABEL: Record<Decision, string> = {

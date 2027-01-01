@@ -1,8 +1,9 @@
 import { FormEvent, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { DisplayButton, DisplayError } from "components/display_components";
-import { authService } from "utils/services/api_services/agentguard_service";
-import { getErrorMessage } from "utils/services/api_services/apiClient";
+import { authService, demoService } from "utils/services/api_services/agentguard_service";
+import { getErrorMessage, isNotFoundError } from "utils/services/api_services/apiClient";
+import { getVisitorId } from "utils/helper_functions/visitor";
 import { useAuthStore } from "utils/store/authStore";
 import { IntroDetails, IntroHero } from "./ProductIntro";
 
@@ -30,11 +31,27 @@ export const LoginScreen = () => {
   const [error, setError] = useState("");
   const [loadingEmail, setLoadingEmail] = useState<string | null>(null);
 
-  const signIn = async (signInEmail: string, signInPassword: string) => {
+  // Acme's demo buttons open the visitor's own practice company. A server with demo mode off has none, so there the
+  // button signs in to the seeded account as before.
+  const openPractice = async (demoEmail: string) => {
+    const actionId = new URLSearchParams(location.search).get("action") || "";
+    try {
+      return await demoService.signIn({
+        email: demoEmail,
+        visitorId: getVisitorId(),
+        actionId: /^[a-f\d]{24}$/i.test(actionId) ? actionId : undefined,
+      });
+    } catch (err) {
+      if (isNotFoundError(err)) return authService.login(demoEmail, DEMO_PASSWORD);
+      throw err;
+    }
+  };
+
+  const signIn = async (signInEmail: string, request: () => ReturnType<typeof authService.login>) => {
     setError("");
     setLoadingEmail(signInEmail);
     try {
-      const response = await authService.login(signInEmail, signInPassword);
+      const response = await request();
       setSession(response.data.token, response.data.user);
       navigate(`${location.pathname}${location.search}`, { replace: true });
     } catch (err) {
@@ -44,13 +61,13 @@ export const LoginScreen = () => {
     }
   };
 
-  const renderAccounts = (accounts: typeof DEMO_ACCOUNTS) => (
+  const renderAccounts = (accounts: typeof DEMO_ACCOUNTS, open: (email: string) => ReturnType<typeof authService.login>) => (
     <ul className="mt-3 flex flex-col gap-2">
       {accounts.map((account) => (
         <li key={account.email}>
           <button
             type="button"
-            onClick={() => signIn(account.email, DEMO_PASSWORD)}
+            onClick={() => signIn(account.email, () => open(account.email))}
             disabled={Boolean(loadingEmail)}
             className="flex w-full items-center justify-between gap-3 rounded-md border border-line px-3 py-2.5 text-left transition-colors hover:border-brand hover:bg-brand-tint/40 disabled:opacity-60"
           >
@@ -60,7 +77,7 @@ export const LoginScreen = () => {
               </span>
               <span className="block text-sm text-ink-soft">{account.does}</span>
             </span>
-            <span className="text-sm font-semibold text-brand">{loadingEmail === account.email ? "Signing in…" : "Sign in"}</span>
+            <span className="text-sm font-semibold text-brand">{loadingEmail === account.email ? "Opening…" : "Sign in"}</span>
           </button>
         </li>
       ))}
@@ -69,7 +86,7 @@ export const LoginScreen = () => {
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    signIn(email, password);
+    signIn(email, () => authService.login(email, password));
   };
 
   return (
@@ -86,12 +103,13 @@ export const LoginScreen = () => {
             <h2 className="font-serif text-2xl">Try the demo</h2>
             <p className="mt-1 text-sm text-ink-soft">No sign-up. Pick a person to sign in as, and see what they can do.</p>
             <h3 className="mt-5 text-base font-semibold">Acme Travels</h3>
-            {renderAccounts(DEMO_ACCOUNTS)}
+            <p className="mt-1 text-sm text-ink-soft">You get your own practice company. Try anything: other visitors cannot see or change it.</p>
+            {renderAccounts(DEMO_ACCOUNTS, openPractice)}
             <h3 className="mt-5 text-base font-semibold">Sunrise Home Care, with ShiftPilot</h3>
             <p className="mt-1 text-sm text-ink-soft">
               Schedule plans from the ShiftPilot scheduling assistant arrive here to be approved and undone.
             </p>
-            {renderAccounts(SUNRISE_ACCOUNTS)}
+            {renderAccounts(SUNRISE_ACCOUNTS, (demoEmail) => authService.login(demoEmail, DEMO_PASSWORD))}
           </section>
 
           <form onSubmit={onSubmit} className="mt-6 flex flex-col gap-3 rounded-xl border border-line bg-sheet p-5 sm:p-6" noValidate>

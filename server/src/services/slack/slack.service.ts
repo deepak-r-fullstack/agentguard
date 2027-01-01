@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { Types } from "mongoose";
 import { env } from "../../config/env";
 import { BadRequestError, ServiceUnavailableError } from "../../helpers/errors";
+import { ActionPlan, ActionPlanDoc } from "../../models/actionPlan.model";
 import { ActionRecord, ActionRecordDoc } from "../../models/actionRecord.model";
 import { Workspace } from "../../models/workspace.model";
 import { logger, serializeError } from "../../utils/logger";
@@ -22,6 +23,9 @@ const SIGNATURE_MAX_AGE_SECONDS = 5 * 60;
 
 export const APPROVE_ACTION_ID = "agentguard_approve";
 export const REJECT_ACTION_ID = "agentguard_reject";
+// The same two buttons on a whole plan.
+export const APPROVE_PLAN_ID = "agentguard_approve_plan";
+export const REJECT_PLAN_ID = "agentguard_reject_plan";
 
 export function isSlackConfigured(): boolean {
   return Boolean(env.SLACK_BOT_TOKEN && env.SLACK_SIGNING_SECRET);
@@ -102,21 +106,24 @@ function summaryBlocks(record: MessageRecord, heading: string) {
   ];
 }
 
+function decisionButtons(id: string, approveId: string, rejectId: string) {
+  return {
+    type: "actions",
+    elements: [
+      { type: "button", style: "primary", text: { type: "plain_text", text: "Approve" }, action_id: approveId, value: id },
+      { type: "button", style: "danger", text: { type: "plain_text", text: "Reject" }, action_id: rejectId, value: id },
+    ],
+  };
+}
+
 export function buildApprovalMessage(record: MessageRecord) {
-  const actionId = String(record._id);
   const reasons = record.decisionReasons.map((reason) => `• ${escapeSlackText(reason)}`).join("\n");
   return {
     text: `Approval needed: ${escapeSlackText(record.summary)}`,
     blocks: [
       ...summaryBlocks(record, "Approval needed"),
       ...(reasons ? [{ type: "section", text: { type: "mrkdwn", text: `*Why a person has to decide*\n${reasons}` } }] : []),
-      {
-        type: "actions",
-        elements: [
-          { type: "button", style: "primary", text: { type: "plain_text", text: "Approve" }, action_id: APPROVE_ACTION_ID, value: actionId },
-          { type: "button", style: "danger", text: { type: "plain_text", text: "Reject" }, action_id: REJECT_ACTION_ID, value: actionId },
-        ],
-      },
+      decisionButtons(String(record._id), APPROVE_ACTION_ID, REJECT_ACTION_ID),
     ],
   };
 }
@@ -184,6 +191,90 @@ export function notifyApprovalRequested(record: ActionRecordDoc): void {
 export function notifyDecisionMade(record: ActionRecordDoc): void {
   if (!isSlackConfigured() || !record.slackMessageTs) return;
   void updateDecisionMessage(record).catch((err) => logFailure("slack decision update failed", record, err));
+}
+
+// ---------- plans: the same, for several steps with one decision ----------
+
+type PlanStepText = Pick<ActionRecordDoc, "summary">;
+
+function planBlocks(plan: ActionPlanDoc, steps: PlanStepText[], heading: string) {
+  const lines = steps.map((step, index) => `${index + 1}. ${escapeSlackText(step.summary)}`).join("\n");
+  return [
+    ...summaryBlocks({ ...plan, summary: `${plan.title} (${steps.length} steps)` }, heading),
+    { type: "section", text: { type: "mrkdwn", text: lines.slice(0, 2900) } }, // Slack allows 3,000 characters in one block
+  ];
+}
+
+export function buildPlanMessage(plan: ActionPlanDoc, steps: PlanStepText[]) {
+  const reasons = plan.decisionReasons.map((reason) => `• ${escapeSlackText(reason)}`).join("\n");
+  return {
+    text: `Approval needed: ${escapeSlackText(plan.title)}`,
+    blocks: [
+      ...planBlocks(plan, steps, "Approval needed for a plan"),
+      ...(reasons ? [{ type: "section", text: { type: "mrkdwn", text: `*Why a person has to decide*\n${reasons.slice(0, 2900)}` } }] : []),
+      decisionButtons(String(plan._id), APPROVE_PLAN_ID, REJECT_PLAN_ID),
+    ],
+  };
+}
+
+export function buildPlanDecisionMessage(plan: ActionPlanDoc, steps: PlanStepText[]) {
+  const approvedBy = `*Approved by ${escapeSlackText(plan.approvedBy)}*`;
+  let line = `✅ ${approvedBy}, and every step is done`;
+  if (plan.status === "rejected") line = `❌ *Rejected by ${escapeSlackText(plan.rejectedBy)}*`;
+  if (plan.status === "expired") line = "⌛ *Expired*: nobody decided in time, so nothing was done.";
+  if (plan.status === "rolled_back") line = `↩️ ${approvedBy}, but it was put back. ${escapeSlackText(plan.errorMessage)}`;
+  if (plan.status === "needs_attention") line = `⚠️ ${approvedBy}, but a person has to look at it. ${escapeSlackText(plan.errorMessage)}`;
+  return {
+    text: `Plan decided: ${escapeSlackText(plan.title)}`,
+    blocks: [...planBlocks(plan, steps, "Plan decided"), { type: "section", text: { type: "mrkdwn", text: line } }],
+  };
+}
+
+async function postPlanMessage(plan: ActionPlanDoc, steps: PlanStepText[]) {
+  const channel = await loadWorkspaceChannel(plan.workspaceId);
+  if (!channel) return;
+  const posted = await callSlack("chat.postMessage", { channel, ...buildPlanMessage(plan, steps) });
+  if (!posted.ts) return;
+  const latest = await ActionPlan.findOneAndUpdate(
+    { _id: plan._id, workspaceId: plan.workspaceId },
+    { $set: { slackChannelId: channel, slackMessageTs: posted.ts } },
+    { new: true, timestamps: false }
+  ).lean<ActionPlanDoc>();
+  // Someone may have decided in the web app before we saved where the message is.
+  if (latest && !["pending_approval", "executing"].includes(latest.status)) await updatePlanMessage(latest, steps);
+}
+
+async function updatePlanMessage(plan: ActionPlanDoc, steps: PlanStepText[]) {
+  await callSlack("chat.update", { channel: plan.slackChannelId, ts: plan.slackMessageTs, ...buildPlanDecisionMessage(plan, steps) });
+}
+
+const planLogFailure = (what: string, plan: ActionPlanDoc) => (err: unknown) =>
+  logger.warn(what, { planId: String(plan._id), workspaceId: String(plan.workspaceId), ...serializeError(err) });
+
+/** Returns at once; never throws. */
+export function notifyPlanWaiting(plan: ActionPlanDoc, steps: PlanStepText[]): void {
+  if (!isSlackConfigured()) return;
+  void postPlanMessage(plan, steps).catch(planLogFailure("slack plan message failed", plan));
+}
+
+/** Returns at once; never throws. */
+export function notifyPlanDecided(plan: ActionPlanDoc, steps: PlanStepText[]): void {
+  if (!isSlackConfigured() || !plan.slackMessageTs) return;
+  void updatePlanMessage(plan, steps).catch(planLogFailure("slack plan update failed", plan));
+}
+
+// ---------- the safety stop paused an agent ----------
+
+/** Returns at once; never throws. */
+export function notifySafetyStop(workspaceId: Types.ObjectId, agentName: string, reason: string): void {
+  if (!isSlackConfigured()) return;
+  const send = async () => {
+    const channel = await loadWorkspaceChannel(workspaceId);
+    if (!channel) return;
+    const text = `🛑 The safety stop paused *${escapeSlackText(agentName)}*. ${escapeSlackText(reason)} An admin can resume it on the Agents screen.`;
+    await callSlack("chat.postMessage", { channel, text });
+  };
+  void send().catch((err) => logger.warn("slack safety stop message failed", { workspaceId: String(workspaceId), ...serializeError(err) }));
 }
 
 // ---------- test message (the admin waits for this one, so errors are shown) ----------

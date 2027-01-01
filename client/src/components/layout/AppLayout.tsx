@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { Bot, Building2, Inbox, KeyRound, LogOut, Plug, Menu, ScrollText, ShieldCheck, SlidersHorizontal, History, Users, X } from "lucide-react";
+import { Bot, Building2, House, Inbox, KeyRound, LogOut, Plug, Menu, ScrollText, ShieldCheck, SlidersHorizontal, History, Users, X } from "lucide-react";
 import { useAuthStore } from "utils/store/authStore";
 import { useActionStats } from "utils/hooks/useAgentGuardQueries";
 import { UserRole } from "utils/types";
@@ -14,6 +14,7 @@ interface NavItem {
 }
 
 const NAV_ITEMS: NavItem[] = [
+  { to: "/home", label: "Home", icon: House },
   { to: "/walkthrough", label: "Guided demo", icon: ShieldCheck, roles: ["admin", "manager"] },
   { to: "/approvals", label: "Approvals", icon: Inbox, showsPending: true },
   { to: "/activity", label: "Activity", icon: History },
@@ -22,7 +23,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/company", label: "Company data", icon: Building2 },
   { to: "/audit", label: "Audit log", icon: ScrollText },
   { to: "/team", label: "Team", icon: Users, roles: ["admin"] },
-  { to: "/agents", label: "Agent keys", icon: KeyRound, roles: ["admin"] },
+  { to: "/agents", label: "Agents", icon: KeyRound, roles: ["admin"] },
   { to: "/connections", label: "Connections", icon: Plug, roles: ["admin"] },
 ];
 
@@ -67,6 +68,7 @@ export const AppLayout = () => {
       <p className="text-xs text-ink-faint">
         {ROLE_LABEL[user.role]} at {user.workspaceName}
       </p>
+      {user.practiceCopy && <p className="text-xs text-ink-faint">Your own practice company</p>}
       <button
         type="button"
         onClick={signOut}

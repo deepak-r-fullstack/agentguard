@@ -96,6 +96,21 @@ export async function recordAuditEvent(input: RecordAuditEventInput) {
   }
 }
 
+/**
+ * Writes the first entries of a brand-new chain in one go, oldest first. Only for a company that has no history yet
+ * (a new practice copy, or a demo reset); everything after that goes through recordAuditEvent.
+ */
+export async function startAuditChain(inputs: (RecordAuditEventInput & { createdAt: Date })[]) {
+  let prevHash = GENESIS_HASH;
+  const events = inputs.map((input, index) => {
+    const event = new AuditEvent({ ...input, seq: index + 1, prevHash });
+    event.hash = computeEventHash(prevHash, event);
+    prevHash = event.hash;
+    return event;
+  });
+  await AuditEvent.insertMany(events);
+}
+
 export type ChainCheck =
   | { ok: true; checked: number; legacyEvents: number; headHash: string }
   | { ok: false; checked: number; legacyEvents: number; brokenAt: { seq: number; id: string; type: string; createdAt: Date; reason: string } };
