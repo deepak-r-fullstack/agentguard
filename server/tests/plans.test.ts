@@ -147,9 +147,16 @@ describe("never half done", () => {
     const steps = await ActionRecord.find({ "plan.id": waiting }).sort({ "plan.step": 1 });
     // Step 1 was done and step 2 was running when the server stopped.
     const plan = { _id: new Types.ObjectId(waiting) };
-    jest.spyOn(actionRegistry["booking.cancel"], "run").mockImplementationOnce(() => new Promise(() => undefined));
-    void decide(waiting, "approve").then(() => undefined);
-    while ((await ActionRecord.findById(steps[1]._id).lean())!.status !== "executing") await new Promise((resolve) => setTimeout(resolve, 20));
+    let answerLate: (result: Record<string, unknown>) => void = () => undefined;
+    const started = new Promise<void>((markStarted) => {
+      jest.spyOn(actionRegistry["booking.cancel"], "run").mockImplementationOnce(() => {
+        markStarted();
+        return new Promise((resolve) => (answerLate = resolve));
+      });
+    });
+    const stuckApproval = decide(waiting, "approve").then((res) => res); // "then" sends it
+    await started;
+    expect((await ActionRecord.findById(steps[1]._id).lean())!.status).toBe("executing");
     const long = new Date(Date.now() + 11 * 60 * 1000);
     expect(await recoverInterruptedActions(long)).toBe(1);
     expect(await recoverInterruptedPlans(long)).toBe(1);
@@ -160,6 +167,14 @@ describe("never half done", () => {
     expect((await ActionRecord.find({ "plan.id": waiting }).sort({ "plan.step": 1 }).lean()).map((step) => step.status)).toEqual(["undone", "failed", "skipped"]);
     expect(await Outbox.countDocuments({ workspaceId })).toBe(0);
     expect(await recoverInterruptedPlans(new Date(Date.now() + 22 * 60 * 1000))).toBe(0);
+
+    // The stuck step answers after all. It is too late: the plan stays as the clean-up left it.
+    // (Waiting for it here also closes the request, so the test run can end.)
+    answerLate({ refund: 0 });
+    await stuckApproval;
+    expect((await ActionPlan.findById(plan._id).lean())!.status).toBe("needs_attention");
+    expect((await ActionRecord.find({ "plan.id": waiting }).sort({ "plan.step": 1 }).lean()).map((step) => step.status)).toEqual(["undone", "failed", "skipped"]);
+    expect(await Outbox.countDocuments({ workspaceId })).toBe(0);
   });
 });
 
