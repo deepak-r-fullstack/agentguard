@@ -9,6 +9,7 @@ import { policyInputSchema } from "../services/policy/policySchemas";
 import * as authController from "../controllers/auth.controller";
 import * as agentApiController from "../controllers/agentApi.controller";
 import * as actionsController from "../controllers/actions.controller";
+import * as plansController from "../controllers/plans.controller";
 import * as policiesController from "../controllers/policies.controller";
 import * as auditController from "../controllers/audit.controller";
 import * as agentsController from "../controllers/agents.controller";
@@ -49,6 +50,14 @@ router.post(
   validateRequest(agentApiController.agentActionRequestSchema),
   asyncHandler(agentApiController.submitAgentAction)
 );
+router.post(
+  "/agent/plans",
+  agentLimiter,
+  authenticateAgent,
+  validateRequest(agentApiController.agentPlanRequestSchema),
+  asyncHandler(agentApiController.submitAgentPlan)
+);
+router.get("/agent/plans/:id", agentLimiter, authenticateAgent, asyncHandler(agentApiController.getAgentPlanStatus));
 router.get("/agent/actions/:id", agentLimiter, authenticateAgent, asyncHandler(agentApiController.getAgentActionStatus));
 
 // ---------- agents: MCP (Model Context Protocol), same guard behind it ----------
@@ -82,6 +91,19 @@ router.post(
   asyncHandler(actionsController.reject)
 );
 router.post("/actions/:id/undo", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(actionsController.undo));
+
+// ---------- people: plans (several actions, one decision) ----------
+router.get("/plans", authenticateUser, validateRequest(plansController.listPlansQuerySchema, "query"), asyncHandler(plansController.getPlans));
+router.get("/plans/:id", authenticateUser, asyncHandler(plansController.getPlanDetail));
+router.post("/plans/:id/approve", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(plansController.approve));
+router.post(
+  "/plans/:id/reject",
+  authenticateUser,
+  authorizeRoles("admin", "manager"),
+  validateRequest(actionsController.rejectActionSchema),
+  asyncHandler(plansController.reject)
+);
+router.post("/plans/:id/undo", authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(plansController.undo));
 
 // ---------- people: rules ----------
 router.get("/policies", authenticateUser, asyncHandler(policiesController.getPolicies));
@@ -132,7 +154,7 @@ router.get(
   asyncHandler(auditController.exportAuditCsv)
 );
 
-// ---------- people: settings (how long approvals wait) ----------
+// ---------- people: settings (how long approvals wait, the safety stop) ----------
 router.get("/settings/approvals", authenticateUser, asyncHandler(settingsController.getApprovalSettings));
 router.put(
   "/settings/approvals",
@@ -140,6 +162,15 @@ router.put(
   authorizeRoles("admin"),
   validateRequest(settingsController.approvalSettingsSchema),
   asyncHandler(settingsController.saveApprovalSettings)
+);
+
+router.get("/settings/safety-stop", authenticateUser, asyncHandler(settingsController.getSafetyStop));
+router.put(
+  "/settings/safety-stop",
+  authenticateUser,
+  authorizeRoles("admin"),
+  validateRequest(settingsController.safetyStopSchema),
+  asyncHandler(settingsController.saveSafetyStop)
 );
 
 // ---------- people: agent keys ----------
@@ -219,6 +250,14 @@ router.post(
   authorizeRoles("admin", "manager"),
   validateRequest(demoController.playgroundActionSchema),
   asyncHandler(demoController.playgroundAct)
+);
+router.post(
+  "/demo/playground/plan",
+  demoOnly,
+  authenticateUser,
+  authorizeRoles("admin", "manager"),
+  validateRequest(demoController.playgroundPlanSchema),
+  asyncHandler(demoController.playgroundPlan)
 );
 router.post(
   "/demo/playground/chat",

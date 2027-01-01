@@ -2,10 +2,10 @@ import { FormEvent, useState } from "react";
 import { Link } from "react-router-dom";
 import { Play, RotateCw, Send } from "lucide-react";
 import { DisplayButton, DisplayPageHeader, DisplayStatusBadge } from "components/display_components";
-import { useCatalog, usePlaygroundAct, usePlaygroundChat, useResetDemo } from "utils/hooks/useAgentGuardQueries";
+import { useCatalog, usePlaygroundAct, usePlaygroundChat, usePlaygroundPlan, useResetDemo } from "utils/hooks/useAgentGuardQueries";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
 import { useAuthStore } from "utils/store/authStore";
-import { AgentAction, CatalogAction } from "utils/types";
+import { ActionPlan, AgentAction, CatalogAction } from "utils/types";
 import { ActionForm } from "./ActionForm";
 
 interface Step {
@@ -19,7 +19,10 @@ interface Scenario {
   title: string;
   expect: string;
   steps: Step[];
+  asPlan?: boolean; // sent together, as one plan
 }
+
+const inDays = (days: number) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
 
 // Ready-made situations that show each protection. They use the demo company's data.
 const SCENARIOS: Scenario[] = [
@@ -44,6 +47,32 @@ const SCENARIOS: Scenario[] = [
       params: { bookingCode },
       reason: "Bulk cleanup",
     })),
+  },
+  {
+    id: "plan",
+    title: "Send a plan: three steps, one approval",
+    expect: "Waits once in Approvals. After you approve, the steps run in order.",
+    asPlan: true,
+    steps: [
+      { action: "booking.reschedule", params: { bookingCode: "BK-1003", newStartDate: inDays(45) }, reason: "Ananya asked for later dates" },
+      { action: "booking.applyDiscount", params: { bookingCode: "BK-1003", percent: 10 }, reason: "Thank you for waiting" },
+      {
+        action: "notification.sendEmail",
+        params: { customerCode: "CU-103", subject: "Your Hampi tour has new dates", body: "Hello Ananya, your tour is moved and you have 10% off." },
+        reason: "Tell the customer",
+      },
+    ],
+  },
+  {
+    id: "plan-fails",
+    title: "Send a plan that goes wrong halfway",
+    expect: "Step 3 cancels the same booking twice, so it fails. AgentGuard then puts steps 2 and 1 back.",
+    asPlan: true,
+    steps: [
+      { action: "booking.reschedule", params: { bookingCode: "BK-1007", newStartDate: inDays(50) }, reason: "New dates" },
+      { action: "booking.cancel", params: { bookingCode: "BK-1007" }, reason: "Customer changed their mind" },
+      { action: "booking.cancel", params: { bookingCode: "BK-1007" }, reason: "The agent repeats itself" },
+    ],
   },
   {
     id: "big-discount",
@@ -81,8 +110,38 @@ interface LogEntry {
   key: string;
   label: string;
   outcome: AgentAction | null;
+  plan?: ActionPlan;
   error: string | null;
 }
+
+const PlanResult = ({ plan }: { plan: ActionPlan }) => (
+  <li className="px-4 py-3">
+    <div className="flex items-start justify-between gap-4">
+      <p className="font-serif">{plan.title}</p>
+      <DisplayStatusBadge status={plan.status} />
+    </div>
+    <ol className="mt-2 flex flex-col gap-1.5 border-l-2 border-line pl-3 text-sm">
+      {plan.steps.map((step, index) => (
+        <li key={step.id} className="flex items-start justify-between gap-3">
+          <span className="text-ink-soft">
+            {index + 1}. {step.summary}
+          </span>
+          <DisplayStatusBadge status={step.status} />
+        </li>
+      ))}
+    </ol>
+    {plan.status === "denied" && <p className="mt-2 text-sm text-refused">{plan.decisionReasons.join(" ")}</p>}
+    {plan.errorMessage && <p className="mt-2 text-sm text-undone">{plan.errorMessage}</p>}
+    {plan.status === "pending_approval" && (
+      <p className="mt-2 text-sm text-waiting">
+        Nothing has run yet.{" "}
+        <Link to="/approvals" className="font-semibold underline">
+          Open Approvals
+        </Link>
+      </p>
+    )}
+  </li>
+);
 
 const ResultLine = ({ entry }: { entry: LogEntry }) => (
   <li className="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
@@ -111,6 +170,7 @@ export const PlaygroundScreen = () => {
   const user = useAuthStore((state) => state.user);
   const { data: catalog } = useCatalog();
   const act = usePlaygroundAct();
+  const sendPlan = usePlaygroundPlan();
   const chat = usePlaygroundChat();
   const reset = useResetDemo();
 
@@ -134,6 +194,18 @@ export const PlaygroundScreen = () => {
   // Steps run one after another, like a real agent, and each result appears as it lands.
   const runScenario = async (scenario: Scenario) => {
     setRunningScenario(scenario.id);
+    if (scenario.asPlan) {
+      const key = `${Date.now()}-${Math.random()}`;
+      const title = scenario.id === "plan" ? "Move Ananya's tour, thank her and tell her" : "Change Sneha's trek";
+      try {
+        const response = await sendPlan.mutateAsync({ title, steps: scenario.steps, onBehalfOf });
+        setLog((current) => [{ key, label: title, outcome: null, plan: response.data, error: null }, ...current]);
+      } catch (error) {
+        setLog((current) => [{ key, label: title, outcome: null, error: getErrorMessage(error) }, ...current]);
+      }
+      setRunningScenario(null);
+      return;
+    }
     for (const step of scenario.steps) {
       const label = `${step.action} ${JSON.stringify(step.params)}`;
       const entry = await sendStep(step, label);
@@ -264,9 +336,7 @@ export const PlaygroundScreen = () => {
             </p>
           ) : (
             <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-sheet">
-              {log.map((entry) => (
-                <ResultLine key={entry.key} entry={entry} />
-              ))}
+              {log.map((entry) => (entry.plan ? <PlanResult key={entry.key} plan={entry.plan} /> : <ResultLine key={entry.key} entry={entry} />))}
             </ul>
           )}
         </section>

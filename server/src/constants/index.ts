@@ -13,6 +13,8 @@ export type Decision = (typeof DECISIONS)[number];
 //                    -> rejected       \-> failed
 //                    -> expired (nobody decided in time)
 //   denied (never executed)
+// A step of a plan (see plan.service) starts as "planned" instead, and is "skipped" when the plan stops before it:
+//   planned -> executing -> done ... | planned -> skipped / rejected / expired
 export const ACTION_STATUSES = [
   "pending_approval",
   "denied",
@@ -23,6 +25,8 @@ export const ACTION_STATUSES = [
   "failed",
   "undoing",
   "undone",
+  "planned",
+  "skipped",
 ] as const;
 export type ActionStatus = (typeof ACTION_STATUSES)[number];
 
@@ -30,10 +34,34 @@ export type ActionStatus = (typeof ACTION_STATUSES)[number];
 // otherwise an agent could queue many requests before any is approved.
 export const STATUSES_COUNTING_TOWARDS_LIMITS: ActionStatus[] = [
   "pending_approval",
+  "planned",
   "executing",
   "done",
   "undoing",
 ];
+
+// Lifecycle of a plan: several actions, one decision.
+//   pending_approval -> executing -> done -> undoing -> undone
+//                    -> rejected       \-> rolled_back (a step failed; the steps before it were put back)
+//                    -> expired        \-> needs_attention (something could not be put back; a person has to look)
+//   denied (never executed)
+export const PLAN_STATUSES = [
+  "pending_approval",
+  "denied",
+  "rejected",
+  "expired",
+  "executing",
+  "done",
+  "rolled_back",
+  "needs_attention",
+  "undoing",
+  "undone",
+] as const;
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+
+// Enough for a real task, few enough for a person to read before they approve it.
+export const MIN_PLAN_STEPS = 2;
+export const MAX_PLAN_STEPS = 10;
 
 export const CONDITION_OPERATORS = ["eq", "neq", "gt", "gte", "lt", "lte", "in", "nin"] as const;
 export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
@@ -53,6 +81,16 @@ export const AUDIT_EVENT_TYPES = [
   "action_expired",
   "undo_failed",
   "group_undone",
+  "plan_requested",
+  "plan_denied",
+  "plan_waiting",
+  "plan_approved",
+  "plan_rejected",
+  "plan_expired",
+  "plan_done",
+  "plan_rolled_back",
+  "plan_needs_attention",
+  "plan_undone",
   "policy_created",
   "policy_updated",
   "policy_deleted",
@@ -97,3 +135,8 @@ export const MAX_PRACTICE_COPIES = 300;
 
 // An action stuck in "executing" or "undoing" for longer than this was interrupted (a crash, a restart).
 export const INTERRUPTED_ACTION_TIMEOUT_MS = 10 * 60 * 1000;
+
+// The safety stop (see safetyStop.service) looks at the last this many minutes of one agent's requests.
+export const SAFETY_STOP_MINUTES = 10;
+export const DEFAULT_SAFETY_STOP_REFUSALS = 5;
+export const DEFAULT_SAFETY_STOP_REQUESTS = 60;

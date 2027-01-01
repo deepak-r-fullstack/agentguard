@@ -1,13 +1,17 @@
 import { Types } from "mongoose";
 import { z } from "zod";
 import { AppError } from "../../helpers/errors";
+import { ActionPlan } from "../../models/actionPlan.model";
 import { ActionRecord } from "../../models/actionRecord.model";
 import { User } from "../../models/user.model";
 import { Workspace } from "../../models/workspace.model";
 import { logger, serializeError } from "../../utils/logger";
 import { approveAction, rejectAction } from "../actions/guard.service";
+import { approvePlan, rejectPlan } from "../actions/plan.service";
 import { isUserActive } from "../auth/auth.service";
-import { APPROVE_ACTION_ID, callSlack, isSlackConfigured, REJECT_ACTION_ID, SlackApiError } from "./slack.service";
+import { APPROVE_ACTION_ID, APPROVE_PLAN_ID, callSlack, isSlackConfigured, REJECT_ACTION_ID, REJECT_PLAN_ID, SlackApiError } from "./slack.service";
+
+const BUTTONS = [APPROVE_ACTION_ID, REJECT_ACTION_ID, APPROVE_PLAN_ID, REJECT_PLAN_ID];
 
 // ---------------------------------------------------------------------------
 // Slack approvals, inbound side: a person clicks Approve / Reject in Slack.
@@ -71,14 +75,17 @@ async function findSlackEmail(slackUserId: string): Promise<string> {
 
 export async function handleSlackInteraction(interaction: Interaction): Promise<void> {
   if (!isSlackConfigured()) return;
-  const clicked = interaction.actions.find((action) => action.action_id === APPROVE_ACTION_ID || action.action_id === REJECT_ACTION_ID);
+  const clicked = interaction.actions.find((action) => BUTTONS.includes(action.action_id));
   if (!clicked || !clicked.value || !Types.ObjectId.isValid(clicked.value)) return;
   const reply = (text: string) => replyOnlyToClicker(interaction.response_url, text);
 
   try {
-    // The action id is the only way in, so this is the one lookup before we know the workspace.
+    const isPlan = clicked.action_id === APPROVE_PLAN_ID || clicked.action_id === REJECT_PLAN_ID;
+    // The action (or plan) id is the only way in, so this is the one lookup before we know the workspace.
     // Everything after it is filtered by that workspace.
-    const action = await ActionRecord.findById(clicked.value).select("workspaceId").lean();
+    const action = isPlan
+      ? await ActionPlan.findById(clicked.value).select("workspaceId").lean()
+      : await ActionRecord.findById(clicked.value).select("workspaceId").lean();
     if (!action) return reply("That request no longer exists.");
     const workspaceId = action.workspaceId as Types.ObjectId;
 
@@ -98,6 +105,10 @@ export async function handleSlackInteraction(interaction: Interaction): Promise<
     const actor = { type: "user" as const, id: String(user._id), name: user.name, email: user.email };
     if (clicked.action_id === APPROVE_ACTION_ID) {
       await approveAction(workspaceId, clicked.value, actor);
+    } else if (clicked.action_id === APPROVE_PLAN_ID) {
+      await approvePlan(workspaceId, clicked.value, actor);
+    } else if (isPlan) {
+      await rejectPlan(workspaceId, clicked.value, actor, "Rejected in Slack");
     } else {
       await rejectAction(workspaceId, clicked.value, actor, "Rejected in Slack");
     }

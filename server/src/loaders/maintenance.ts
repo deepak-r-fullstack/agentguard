@@ -1,4 +1,5 @@
 import { logger, serializeError } from "../utils/logger";
+import { expireOverduePlans, recoverInterruptedPlans } from "../services/actions/plan.service";
 import { recoverInterruptedActions } from "../services/actions/recovery.service";
 import { expireOverdueApprovals } from "../services/approvals/approvalExpiry.service";
 import { deleteExpiredPracticeCopies } from "../services/demo/practiceCopy.service";
@@ -23,8 +24,11 @@ function guarded(name: string, job: () => Promise<number>) {
 
 /** Starts the jobs and returns a function that stops them. */
 export function startMaintenanceJobs() {
-  const recover = guarded("recovery of interrupted actions", () => recoverInterruptedActions());
-  const expire = guarded("expiry of old approvals", () => expireOverdueApprovals());
+  const recover = guarded("recovery of interrupted actions", async () => {
+    const actions = await recoverInterruptedActions(); // first, because a plan looks at how its steps ended
+    return actions + (await recoverInterruptedPlans());
+  });
+  const expire = guarded("expiry of old approvals", async () => (await expireOverdueApprovals()) + (await expireOverduePlans()));
 
   const cleanUp = guarded("deletion of old practice companies", () => deleteExpiredPracticeCopies());
 

@@ -25,6 +25,13 @@ export const AgentsScreen = () => {
   -d '{"action":"booking.cancel","params":{"bookingCode":"BK-1003"},
        "reason":"Customer asked in chat","onBehalfOf":"Ravi (support team)",
        "idempotencyKey":"chat-4821-cancel-1"}'`;
+  const planExample = `curl -X POST ${API_ADDRESS}/agent/plans \\
+  -H "content-type: application/json" \\
+  -H "x-agent-key: ${keyToShow}" \\
+  -d '{"title":"Give Ananya 10% off and tell her","onBehalfOf":"Ravi (support team)",
+       "idempotencyKey":"chat-4821-plan-1","steps":[
+         {"action":"booking.applyDiscount","params":{"bookingCode":"BK-1003","percent":10}},
+         {"action":"notification.sendEmail","params":{"customerCode":"CU-103","subject":"Good news","body":"Hello Ananya, you have 10% off."}}]}'`;
 
   return (
     <>
@@ -79,7 +86,7 @@ export const AgentsScreen = () => {
                 {!agent.active && (
                   <p className="mt-1 text-sm text-refused">
                     Paused{agent.pausedBy ? ` by ${agent.pausedBy}` : ""}
-                    {agent.pausedAt ? `, ${timeAgo(agent.pausedAt)}` : ""}.{" "}
+                    {agent.pausedAt ? `, ${timeAgo(agent.pausedAt)}` : ""}. {agent.pausedReason && `${agent.pausedReason} `}
                     {agent.blockedWhilePaused > 0
                       ? `It tried to act ${agent.blockedWhilePaused} ${agent.blockedWhilePaused === 1 ? "time" : "times"} since then, and was refused.`
                       : "It has not tried to do anything since then."}
@@ -135,6 +142,12 @@ export const AgentsScreen = () => {
           <strong>denied</strong> (blocked by a rule).
         </p>
         <DisplayCopyBox text={actionExample} copiedMessage="Example copied." />
+
+        <h3 className="mt-5 font-semibold">4. Send several actions as one plan</h3>
+        <p className="mt-1 text-ink-soft">
+          When actions belong together, send them to <strong>/agent/plans</strong>. A person approves once, the steps run in order, and if one fails the steps before it are put back.
+        </p>
+        <DisplayCopyBox text={planExample} copiedMessage="Example copied." />
 
         <p className="mt-5 text-ink-soft">
           Using Claude, Cursor or another AI tool? Follow the steps on{" "}

@@ -1,27 +1,24 @@
-import { useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
 import {
-  DisplayButton,
   DisplayEmptyState,
   DisplayError,
   DisplayLoading,
   DisplayPageHeader,
 } from "components/display_components";
-import { useActionDecision, useActions } from "utils/hooks/useAgentGuardQueries";
+import { useActionDecision, useActions, usePlans } from "utils/hooks/useAgentGuardQueries";
 import { getErrorMessage } from "utils/services/api_services/apiClient";
 import { timeAgo, timeUntil } from "utils/helper_functions/format";
 import { useAuthStore } from "utils/store/authStore";
 import { AgentAction } from "utils/types";
+import { DecideButtons } from "./DecideButtons";
+import { PlanSlip } from "./PlanSlip";
 
 // The approval slip: one request, written as a sentence, with everything a
 // manager needs to decide in one look.
 const ApprovalSlip = ({ item, canDecide }: { item: AgentAction; canDecide: boolean }) => {
   const approve = useActionDecision("approve");
   const reject = useActionDecision("reject");
-  const [rejecting, setRejecting] = useState(false);
-  const [note, setNote] = useState("");
-  const busy = approve.isPending || reject.isPending;
 
   return (
     <article className="relative overflow-hidden rounded-lg border border-line bg-sheet" aria-labelledby={`slip-${item.id}`}>
@@ -64,43 +61,15 @@ const ApprovalSlip = ({ item, canDecide }: { item: AgentAction; canDecide: boole
           </p>
         )}
 
-        {canDecide ? (
-          rejecting ? (
-            <div className="mt-5 flex flex-col gap-3">
-              <label htmlFor={`note-${item.id}`} className="field-label">
-                Note for the team (optional)
-              </label>
-              <input
-                id={`note-${item.id}`}
-                className="field-input"
-                placeholder="For example: customer already rebooked"
-                value={note}
-                maxLength={300}
-                onChange={(event) => setNote(event.target.value)}
-                autoFocus
-              />
-              <div className="flex flex-wrap gap-2">
-                <DisplayButton variant="danger" loading={reject.isPending} onClick={() => reject.mutate({ id: item.id, note })}>
-                  Reject request
-                </DisplayButton>
-                <DisplayButton variant="ghost" onClick={() => setRejecting(false)} disabled={busy}>
-                  Go back
-                </DisplayButton>
-              </div>
-            </div>
-          ) : (
-            <div className="mt-5 flex flex-wrap gap-2">
-              <DisplayButton variant="primary" size="lg" loading={approve.isPending} disabled={busy} onClick={() => approve.mutate({ id: item.id })}>
-                Approve and run
-              </DisplayButton>
-              <DisplayButton size="lg" disabled={busy} onClick={() => setRejecting(true)}>
-                Reject
-              </DisplayButton>
-            </div>
-          )
-        ) : (
-          <p className="mt-5 text-sm text-ink-faint">Only managers and admins can approve or reject.</p>
-        )}
+        <DecideButtons
+          id={item.id}
+          canDecide={canDecide}
+          approveLabel="Approve and run"
+          approving={approve.isPending}
+          rejecting={reject.isPending}
+          onApprove={() => approve.mutate({ id: item.id })}
+          onReject={(note) => reject.mutate({ id: item.id, note })}
+        />
       </div>
     </article>
   );
@@ -108,7 +77,11 @@ const ApprovalSlip = ({ item, canDecide }: { item: AgentAction; canDecide: boole
 
 export const ApprovalsScreen = () => {
   const user = useAuthStore((state) => state.user);
-  const { data, isLoading, error, refetch } = useActions({ status: "pending_approval" });
+  const actions = useActions({ status: "pending_approval" });
+  const plans = usePlans({ status: "pending_approval" });
+  const isLoading = actions.isLoading || plans.isLoading;
+  const error = actions.error || plans.error;
+  const nothingWaiting = actions.data?.length === 0 && plans.data?.length === 0;
   const canDecide = user?.role === "admin" || user?.role === "manager";
 
   return (
@@ -118,8 +91,8 @@ export const ApprovalsScreen = () => {
         description="Agents asked to do these, and your rules say a person must decide. Nothing happens until you approve."
       />
       {isLoading && <DisplayLoading label="Loading requests" />}
-      {error && <DisplayError message={getErrorMessage(error)} onRetry={() => refetch()} />}
-      {data && data.length === 0 && (
+      {error && <DisplayError message={getErrorMessage(error)} onRetry={() => [actions, plans].forEach((query) => query.refetch())} />}
+      {nothingWaiting && (
         <DisplayEmptyState
           title="Nothing is waiting for you."
           description="When an agent asks to do something risky, it will appear here. This page checks for new requests every few seconds."
@@ -133,7 +106,10 @@ export const ApprovalsScreen = () => {
         />
       )}
       <div className="flex flex-col gap-4">
-        {data?.map((item) => (
+        {plans.data?.map((plan) => (
+          <PlanSlip key={plan.id} plan={plan} canDecide={canDecide} />
+        ))}
+        {actions.data?.map((item) => (
           <ApprovalSlip key={item.id} item={item} canDecide={canDecide} />
         ))}
       </div>

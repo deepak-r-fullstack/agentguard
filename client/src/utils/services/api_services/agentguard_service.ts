@@ -1,5 +1,6 @@
 import { apiClient } from "./apiClient";
 import {
+  ActionPlan,
   AddedTeamMember,
   AgentAction,
   AgentSummary,
@@ -17,6 +18,7 @@ import {
   PolicyInput,
   RuleDraft,
   RuleTestResult,
+  SafetyStopSettings,
   SessionUser,
   TeamMember,
   UndoGroupResult,
@@ -47,6 +49,14 @@ export const actionService = {
   undoGroup: (actionIds: string[]) => unwrap<UndoGroupResult>(apiClient.post("/actions/undo-group", { actionIds })),
 };
 
+export const planService = {
+  list: (filters: { status?: string } = {}) => unwrap<ActionPlan[]>(apiClient.get("/plans", { params: filters })),
+  get: (id: string) => unwrap<ActionPlan>(apiClient.get(`/plans/${id}`)),
+  approve: (id: string) => unwrap<ActionPlan>(apiClient.post(`/plans/${id}/approve`)),
+  reject: (id: string, note = "") => unwrap<ActionPlan>(apiClient.post(`/plans/${id}/reject`, { note })),
+  undo: (id: string) => unwrap<ActionPlan>(apiClient.post(`/plans/${id}/undo`)),
+};
+
 export const policyService = {
   list: () => unwrap<Policy[]>(apiClient.get("/policies")),
   catalog: () => unwrap<Catalog>(apiClient.get("/policies/catalog")),
@@ -70,6 +80,8 @@ export const auditService = {
 export const settingsService = {
   getApprovals: () => unwrap<ApprovalSettings>(apiClient.get("/settings/approvals")),
   saveApprovals: (approvalExpiryHours: number) => unwrap<ApprovalSettings>(apiClient.put("/settings/approvals", { approvalExpiryHours })),
+  getSafetyStop: () => unwrap<SafetyStopSettings>(apiClient.get("/settings/safety-stop")),
+  saveSafetyStop: (input: SafetyStopSettings) => unwrap<SafetyStopSettings>(apiClient.put("/settings/safety-stop", input)),
 };
 
 export const agentService = {
@@ -107,6 +119,8 @@ export const demoService = {
   reset: () => unwrap<{ reset: boolean }>(apiClient.post("/demo/reset")),
   act: (input: { action: string; params: Record<string, unknown>; reason: string; onBehalfOf: string }) =>
     unwrap<AgentAction>(apiClient.post("/demo/playground/act", input)),
+  plan: (input: { title: string; steps: { action: string; params: Record<string, unknown>; reason: string }[]; onBehalfOf: string }) =>
+    unwrap<ActionPlan>(apiClient.post("/demo/playground/plan", input)),
   chat: (instruction: string, onBehalfOf: string) =>
     unwrap<{ message: string; outcomes: ChatOutcome[] }>(apiClient.post("/demo/playground/chat", { instruction, onBehalfOf })),
 };

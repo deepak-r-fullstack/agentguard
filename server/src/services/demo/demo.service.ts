@@ -4,6 +4,7 @@ import { User } from "../../models/user.model";
 import { Agent } from "../../models/agent.model";
 import { Booking, Customer, Outbox } from "../../models/demo.model";
 import { Policy } from "../../models/policy.model";
+import { ActionPlan } from "../../models/actionPlan.model";
 import { ActionRecord } from "../../models/actionRecord.model";
 import { AuditEvent } from "../../models/auditEvent.model";
 import { UsageCounter } from "../../models/usageCounter.model";
@@ -225,6 +226,7 @@ export async function clearWorkspaceData(workspaceId: Types.ObjectId) {
     Outbox.deleteMany({ workspaceId }),
     Policy.deleteMany({ workspaceId }),
     ActionRecord.deleteMany({ workspaceId }),
+    ActionPlan.deleteMany({ workspaceId }),
     UsageCounter.deleteMany({ workspaceId }),
     AuditEvent.deleteMany({ workspaceId }),
   ]);
@@ -298,7 +300,7 @@ export async function resetWorkspaceDemoData(workspaceId: Types.ObjectId, actor:
   await clearWorkspaceData(workspaceId);
   await seedCompanyData(workspaceId, company);
   // "Back to the start" also means no agent stays paused.
-  await Agent.updateMany({ workspaceId }, { $set: { active: true, pausedBy: "", blockedWhilePaused: 0 }, $unset: { pausedAt: 1 } });
+  await Agent.updateMany({ workspaceId }, { $set: { active: true, pausedBy: "", pausedReason: "", blockedWhilePaused: 0 }, $unset: { pausedAt: 1, resumedAt: 1 } });
   if (workspace?.demoOf) await seedPracticeHistory(workspaceId);
 
   await recordAuditEvent({

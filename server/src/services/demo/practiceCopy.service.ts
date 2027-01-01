@@ -95,7 +95,7 @@ async function createCopy(slug: string): Promise<PracticeWorkspace | null> {
     ]);
     await seedPracticeHistory(workspaceId);
     // The workspace comes last: it is only findable once everything in it is ready.
-    const workspace = await Workspace.create({ _id: workspaceId, name: ACME.name, slug, demoOf: ACME.slug, demoExpiresAt: newExpiry() });
+    const workspace = await Workspace.create({ _id: workspaceId, name: ACME.name, slug, demoOf: ACME.slug, demoExpiresAt: newExpiry(), safetyStop: { enabled: true } });
     return workspace.toObject() as PracticeWorkspace;
   } catch (err) {
     await deleteCopyData(workspaceId);

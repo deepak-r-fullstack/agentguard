@@ -31,7 +31,8 @@ export async function assertAgentMayAct(agent: Pick<AgentDoc, "_id" | "workspace
       summary: `Refused a request from ${paused.name}, because the agent is paused. Further attempts are counted on the Agents screen.`,
     });
   }
-  throw new ForbiddenError(`${paused.name} is paused by an admin, so nothing was done. Do not retry; tell the person you are working for.`);
+  const pausedBy = paused.pausedReason ? "was paused by the safety stop" : "is paused by an admin";
+  throw new ForbiddenError(`${paused.name} ${pausedBy}, so nothing was done. Do not retry; tell the person you are working for.`);
 }
 
 /** Called before an approval. Nothing a paused agent asked for may run. */
@@ -46,16 +47,17 @@ async function findAgent(workspaceId: Types.ObjectId, agentId: string) {
   return agent;
 }
 
-export async function pauseAgent(workspaceId: Types.ObjectId, agentId: string, actor: Actor) {
+// `reason` is set only by the safety stop (see safetyStop.service), which presses this same button.
+export async function pauseAgent(workspaceId: Types.ObjectId, agentId: string, actor: Actor, reason = "") {
   const agent = await findAgent(workspaceId, agentId);
   // Only the click that really changes something is recorded, so a double click leaves one audit entry.
   const paused = await Agent.findOneAndUpdate(
     { _id: agent._id, workspaceId, active: { $ne: false } },
-    { $set: { active: false, pausedBy: actor.name, pausedAt: new Date(), blockedWhilePaused: 0 } },
+    { $set: { active: false, pausedBy: actor.name, pausedAt: new Date(), pausedReason: reason, blockedWhilePaused: 0 } },
     { new: true }
   ).lean<AgentDoc>();
   if (!paused) return findAgent(workspaceId, agentId);
-  await recordAuditEvent({ workspaceId, type: "agent_paused", actor, summary: `Paused the agent ${paused.name}` });
+  await recordAuditEvent({ workspaceId, type: "agent_paused", actor, summary: `Paused the agent ${paused.name}${reason ? `. ${reason}` : ""}` });
   return paused;
 }
 
@@ -63,7 +65,7 @@ export async function resumeAgent(workspaceId: Types.ObjectId, agentId: string, 
   const agent = await findAgent(workspaceId, agentId);
   const before = await Agent.findOneAndUpdate(
     { _id: agent._id, workspaceId, active: false },
-    { $set: { active: true, pausedBy: "", blockedWhilePaused: 0 }, $unset: { pausedAt: 1 } },
+    { $set: { active: true, pausedBy: "", pausedReason: "", resumedAt: new Date(), blockedWhilePaused: 0 }, $unset: { pausedAt: 1 } },
     { new: false }
   ).lean<AgentDoc>();
   if (before) {

@@ -23,7 +23,7 @@ const DRAFT_RULE_ID = "draft";
 const MAX_REQUESTS = 1000;
 const MAX_EXAMPLES = 10;
 // These gave their daily-limit room back (see dailyLimit.service), so they do not count towards a day's total.
-const GAVE_ROOM_BACK: ActionStatus[] = ["rejected", "expired", "failed", "undone"];
+const GAVE_ROOM_BACK: ActionStatus[] = ["rejected", "expired", "failed", "undone", "skipped"];
 
 export type PastRequest = Pick<
   ActionRecordDoc,

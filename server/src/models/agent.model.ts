@@ -13,6 +13,8 @@ const agentSchema = new Schema(
     active: { type: Boolean, default: true },
     pausedBy: { type: String, default: "" },
     pausedAt: { type: Date },
+    pausedReason: { type: String, default: "" }, // why the safety stop paused it; empty when a person did
+    resumedAt: { type: Date }, // the safety stop only counts what happened after this
     blockedWhilePaused: { type: Number, default: 0 }, // how many times it tried to act since it was paused
   },
   { timestamps: true }

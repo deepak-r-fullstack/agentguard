@@ -5,13 +5,14 @@ import {
   auditService,
   demoService,
   integrationService,
+  planService,
   policyService,
   settingsService,
   teamService,
 } from "utils/services/api_services/agentguard_service";
 import { getErrorMessage, isNotFoundError } from "utils/services/api_services/apiClient";
 import { showToast } from "utils/store/toastStore";
-import { PolicyInput, UserRole } from "utils/types";
+import { PolicyInput, SafetyStopSettings, UserRole } from "utils/types";
 
 // React Query hooks, one per screen need. Mutations refresh every list an action
 // can change, so screens never show stale state after Approve or Undo.
@@ -19,6 +20,8 @@ import { PolicyInput, UserRole } from "utils/types";
 export const queryKeys = {
   actions: (filters: object) => ["actions", filters] as const,
   action: (id: string) => ["action", id] as const,
+  plans: (filters: object) => ["plans", filters] as const,
+  plan: (id: string) => ["plan", id] as const,
   home: ["home"] as const,
   stats: ["actions-stats"] as const,
   policies: ["policies"] as const,
@@ -28,6 +31,7 @@ export const queryKeys = {
   agents: ["agents"] as const,
   connections: ["connections"] as const,
   approvalSettings: ["settings", "approvals"] as const,
+  safetyStop: ["settings", "safety-stop"] as const,
   team: ["team"] as const,
   guidedRecording: (id: string) => ["guided-recording", id] as const,
 };
@@ -51,6 +55,22 @@ export function useActionDetail(id: string | null) {
     refetchInterval: (query) => ["pending_approval", "executing", "undoing"].includes(query.state.data?.status || "") ? LIVE_REFRESH_MS : false,
     // A wrong or foreign id will not become right by asking again (people can arrive here from a link).
     retry: (failureCount, error) => !isNotFoundError(error) && failureCount < 1,
+  });
+}
+
+export function usePlans(filters: { status?: string } = {}) {
+  return useQuery({
+    queryKey: queryKeys.plans(filters),
+    queryFn: () => planService.list(filters).then((response) => response.data),
+    refetchInterval: LIVE_REFRESH_MS,
+  });
+}
+
+export function usePlanDetail(id: string) {
+  return useQuery({
+    queryKey: queryKeys.plan(id),
+    queryFn: () => planService.get(id).then((response) => response.data),
+    refetchInterval: (query) => (["pending_approval", "executing", "undoing"].includes(query.state.data?.status || "") ? LIVE_REFRESH_MS : false),
   });
 }
 
@@ -116,6 +136,13 @@ export function useApprovalSettings() {
   });
 }
 
+export function useSafetyStop() {
+  return useQuery({
+    queryKey: queryKeys.safetyStop,
+    queryFn: () => settingsService.getSafetyStop().then((response) => response.data),
+  });
+}
+
 export function useCompanyData() {
   return useQuery({
     queryKey: queryKeys.company,
@@ -145,7 +172,7 @@ export function useConnections() {
 function useRefreshEverything() {
   const queryClient = useQueryClient();
   return () => {
-    ["home", "actions", "action", "actions-stats", "audit", "company", "policies", "agents", "guided-recording"].forEach((key) =>
+    ["home", "actions", "action", "plans", "plan", "actions-stats", "audit", "company", "policies", "agents", "guided-recording"].forEach((key) =>
       queryClient.invalidateQueries({ queryKey: [key] })
     );
   };
@@ -164,6 +191,27 @@ export function useActionDecision(verb: ActionVerb) {
     onSuccess: (response) => {
       const failed = response.data.status === "failed";
       showToast(failed ? `Approved, but it failed: ${response.data.errorMessage}` : response.message, failed ? "error" : "success");
+      refresh();
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error), "error");
+      refresh();
+    },
+  });
+}
+
+export function usePlanDecision(verb: ActionVerb) {
+  const refresh = useRefreshEverything();
+  return useMutation({
+    mutationFn: (input: { id: string; note?: string }) => {
+      if (verb === "approve") return planService.approve(input.id);
+      if (verb === "reject") return planService.reject(input.id, input.note);
+      return planService.undo(input.id);
+    },
+    onSuccess: (response) => {
+      const { status, errorMessage } = response.data;
+      const stopped = status === "rolled_back" || status === "needs_attention";
+      showToast(stopped ? `${response.message} ${errorMessage}` : response.message, stopped ? "error" : "success");
       refresh();
     },
     onError: (error) => {
@@ -228,6 +276,11 @@ export function usePlaygroundAct() {
     mutationFn: demoService.act,
     onSettled: () => refresh(),
   });
+}
+
+export function usePlaygroundPlan() {
+  const refresh = useRefreshEverything();
+  return useMutation({ mutationFn: demoService.plan, onSettled: () => refresh() });
 }
 
 export function usePlaygroundChat() {
@@ -338,6 +391,18 @@ export function useSaveApprovalSettings() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (approvalExpiryHours: number) => settingsService.saveApprovals(approvalExpiryHours),
+    onSuccess: (response) => {
+      showToast(response.message);
+      ["settings", "audit"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+    },
+    onError: (error) => showToast(getErrorMessage(error), "error"),
+  });
+}
+
+export function useSaveSafetyStop() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SafetyStopSettings) => settingsService.saveSafetyStop(input),
     onSuccess: (response) => {
       showToast(response.message);
       ["settings", "audit"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));

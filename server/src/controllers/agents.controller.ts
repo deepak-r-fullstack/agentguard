@@ -25,6 +25,7 @@ function toAgentDto(agent: AgentDoc) {
     active: !paused,
     pausedBy: paused ? agent.pausedBy || "" : "",
     pausedAt: paused ? agent.pausedAt : undefined,
+    pausedReason: paused ? agent.pausedReason || "" : "",
     blockedWhilePaused: paused ? agent.blockedWhilePaused || 0 : 0,
   };
 }

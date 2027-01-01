@@ -11,7 +11,11 @@ export type ActionStatus =
   | "done"
   | "failed"
   | "undoing"
-  | "undone";
+  | "undone"
+  | "planned"
+  | "skipped";
+
+export type PlanStatus = Exclude<ActionStatus, "failed" | "planned" | "skipped"> | "rolled_back" | "needs_attention";
 
 export interface SessionUser {
   id: string;
@@ -54,6 +58,8 @@ export interface AgentAction {
   irreversible: boolean;
   status: ActionStatus;
   canUndo: boolean;
+  // Set when this action is one step of a plan: those are decided and undone together.
+  plan?: { id: string; step: number; of: number; title: string };
   // True for the guided walkthrough's practice booking (its journey can be recorded in AgentReplay).
   guidedDemo?: boolean;
   result: Record<string, unknown> | null;
@@ -69,8 +75,33 @@ export interface AgentAction {
   timeline?: TimelineEvent[];
 }
 
+// Several actions an agent asked for as one request: one decision, run in order, put back together.
+export interface ActionPlan {
+  id: string;
+  title: string;
+  reason: string;
+  agentName: string;
+  onBehalfOf: string;
+  decision: Decision;
+  decisionReasons: string[];
+  status: PlanStatus;
+  errorMessage: string;
+  failedStep?: number;
+  approvedBy: string;
+  rejectedBy: string;
+  undoneBy: string;
+  canUndo: boolean;
+  createdAt: string;
+  expiresAt?: string;
+  steps: AgentAction[];
+}
+
 export interface HomeSummary {
-  waiting: { count: number; items: AgentAction[] };
+  waiting: {
+    count: number;
+    items: AgentAction[];
+    plans: { id: string; title: string; steps: number; agentName: string; expiresAt?: string }[];
+  };
   blockedToday: { count: number; items: AgentAction[] };
   undoable: { count: number; days: number; items: AgentAction[] };
   pausedAgents: string[];
@@ -185,6 +216,13 @@ export interface ApprovalSettings {
   approvalExpiryHours: number;
 }
 
+// Pauses an agent by itself after many refused requests, or many requests, in 10 minutes.
+export interface SafetyStopSettings {
+  enabled: boolean;
+  maxRefusals: number;
+  maxRequests: number;
+}
+
 export interface CompanyData {
   customers: { code: string; name: string; email: string }[];
   bookings: {
@@ -210,6 +248,7 @@ export interface AgentSummary {
   active: boolean; // false = paused
   pausedBy: string;
   pausedAt?: string;
+  pausedReason: string; // why the safety stop paused it; empty when a person did
   blockedWhilePaused: number;
 }
 

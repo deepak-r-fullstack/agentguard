@@ -7,6 +7,8 @@ import { Agent, AgentDoc } from "../models/agent.model";
 import { Booking, Customer, Outbox } from "../models/demo.model";
 import { ForbiddenError, NotFoundError, ServiceUnavailableError } from "../helpers/errors";
 import { getAction, requestAction, toActionDto } from "../services/actions/guard.service";
+import { requestPlan, toPlanDto } from "../services/actions/plan.service";
+import { planStepsSchema } from "./agentApi.controller";
 import { describeGuidedRecording, GUIDED_BOOKING_JOURNEY, recordGuidedJourney } from "../services/replay/guidedJourney.service";
 import { PLAYGROUND_AGENT_NAME, resetWorkspaceDemoData } from "../services/demo/demo.service";
 import { PRACTICE_ACCOUNTS, signInToPracticeCopy } from "../services/demo/practiceCopy.service";
@@ -110,6 +112,21 @@ export async function playgroundAct(_req: Request, res: Response) {
   } finally {
     recording.finish();
   }
+}
+
+export const playgroundPlanSchema = z.object({
+  title: z.string().trim().min(3).max(120),
+  steps: planStepsSchema,
+  onBehalfOf: z.string().trim().min(1).max(200),
+});
+
+// Several actions as one plan, through the same door an outside agent uses.
+export async function playgroundPlan(_req: Request, res: Response) {
+  const user = getRequestUser(res);
+  const input = res.locals.body as z.infer<typeof playgroundPlanSchema>;
+  const agent = await getPlaygroundAgent(user.workspaceId);
+  const plan = await requestPlan(agent, { ...input, idempotencyKey: crypto.randomUUID() });
+  return successResponseWithData(res, "Sent to AgentGuard.", toPlanDto(plan));
 }
 
 // An AI agent plans actions from plain words; each planned action still goes through the guard.

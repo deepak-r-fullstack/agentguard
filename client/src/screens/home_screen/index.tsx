@@ -14,19 +14,34 @@ const TONE = {
   undone: "bg-undone-tint text-undone",
 };
 
+interface HomeItem {
+  id: string;
+  text: string;
+  note: ReactNode;
+  to: string;
+}
+
+const fromAction = (note: (item: AgentAction) => ReactNode) => (item: AgentAction): HomeItem => ({
+  id: item.id,
+  text: item.summary,
+  note: note(item),
+  to: `/activity?action=${item.id}`,
+});
+
+const expiryNote = (item: { agentName: string; expiresAt?: string }) => `${item.agentName}${item.expiresAt ? `, expires ${timeUntil(item.expiresAt)}` : ""}`;
+
 interface HomeCardProps {
   title: string;
   count: number;
   icon: typeof Inbox;
   tone: keyof typeof TONE;
-  items: AgentAction[];
+  items: HomeItem[];
   empty: string;
-  note: (item: AgentAction) => ReactNode;
   link: { to: string; label: string };
 }
 
 // One question per card: how many, the first few, and where to go.
-const HomeCard = ({ title, count, icon: Icon, tone, items, empty, note, link }: HomeCardProps) => (
+const HomeCard = ({ title, count, icon: Icon, tone, items, empty, link }: HomeCardProps) => (
   <section className="flex flex-col rounded-lg border border-line bg-sheet p-5" aria-label={title}>
     <div className="flex items-center gap-3">
       <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${TONE[tone]}`}>
@@ -43,9 +58,9 @@ const HomeCard = ({ title, count, icon: Icon, tone, items, empty, note, link }: 
       <ul className="mt-4 flex-1 divide-y divide-line border-t border-line">
         {items.map((item) => (
           <li key={item.id}>
-            <Link to={`/activity?action=${item.id}`} className="block py-3 text-sm hover:text-brand">
-              {item.summary}
-              <span className="mt-0.5 block text-xs text-ink-faint">{note(item)}</span>
+            <Link to={item.to} className="block py-3 text-sm hover:text-brand">
+              {item.text}
+              <span className="mt-0.5 block text-xs text-ink-faint">{item.note}</span>
             </Link>
           </li>
         ))}
@@ -99,9 +114,11 @@ export const HomeScreen = () => {
             count={data.waiting.count}
             icon={Inbox}
             tone="waiting"
-            items={data.waiting.items}
+            items={[
+              ...data.waiting.plans.map((plan) => ({ id: plan.id, text: `${plan.title} (${plan.steps} steps)`, note: expiryNote(plan), to: "/approvals" })),
+              ...data.waiting.items.map(fromAction(expiryNote)),
+            ].slice(0, 3)}
             empty="When an agent asks to do something risky, it appears here."
-            note={(item) => `${item.agentName}${item.expiresAt ? `, expires ${timeUntil(item.expiresAt)}` : ""}`}
             link={{ to: "/approvals", label: canDecide ? "Approve or reject" : "See requests" }}
           />
           <HomeCard
@@ -109,9 +126,8 @@ export const HomeScreen = () => {
             count={data.blockedToday.count}
             icon={Ban}
             tone="refused"
-            items={data.blockedToday.items}
+            items={data.blockedToday.items.map(fromAction((item) => item.decisionReasons[0] || "Blocked by a rule"))}
             empty="Your rules have not blocked anything today."
-            note={(item) => item.decisionReasons[0] || "Blocked by a rule"}
             link={{ to: "/activity?show=denied", label: "See everything blocked" }}
           />
           <HomeCard
@@ -119,9 +135,8 @@ export const HomeScreen = () => {
             count={data.undoable.count}
             icon={RotateCcw}
             tone="undone"
-            items={data.undoable.items}
+            items={data.undoable.items.map(fromAction((item) => `${item.agentName}, ${formatDateTime(item.createdAt)}`))}
             empty="Finished actions that can be put back appear here."
-            note={(item) => `${item.agentName}, ${formatDateTime(item.createdAt)}`}
             link={{ to: "/activity?show=done", label: canDecide ? "Undo one or several" : "See finished actions" }}
           />
         </div>

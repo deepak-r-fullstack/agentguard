@@ -1,5 +1,6 @@
 import { FilterQuery, Types } from "mongoose";
 import { ActionRecord, ActionRecordDoc } from "../../models/actionRecord.model";
+import { ActionPlan } from "../../models/actionPlan.model";
 import { AgentDoc } from "../../models/agent.model";
 import { ActionStatus } from "../../constants";
 import { AppError, BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../helpers/errors";
@@ -9,10 +10,11 @@ import { evaluatePolicies } from "../policy/policyEngine";
 import { getEnabledRules } from "../policy/policy.service";
 import { decideAndReserve, releaseLimitReservations, releaseUnusedReservations } from "../policy/dailyLimit.service";
 import { assertAgentMayAct, assertAgentNotPaused } from "../agents/agentPause.service";
+import { stopAfterRefusals, stopIfTooBusy } from "../agents/safetyStop.service";
 import { approvalDeadline, EXPIRED_MESSAGE, expireAction, getApprovalExpiryHours } from "../approvals/approvalExpiry.service";
 import { notifyApprovalRequested, notifyDecisionMade } from "../slack/slack.service";
-import { DEFAULT_CURRENCY } from "../../utils/format";
-import { ActionContext, getActionDefinition } from "./actionRegistry";
+import { DEFAULT_CURRENCY, formatMoney } from "../../utils/format";
+import { ActionContext, ActionDefinition, getActionDefinition } from "./actionRegistry";
 import { getWorkspaceCurrency, withMoneyFields } from "./money.service";
 import { GUIDED_BOOKING_JOURNEY, recordGuidedJourney } from "../replay/guidedJourney.service";
 
@@ -37,18 +39,18 @@ export interface ActionRequestInput {
   demoJourney?: typeof GUIDED_BOOKING_JOURNEY;
 }
 
-type AgentIdentity = Pick<AgentDoc, "_id" | "workspaceId" | "name">;
+export type AgentIdentity = Pick<AgentDoc, "_id" | "workspaceId" | "name">;
 
-function agentActor(agent: AgentIdentity): Actor {
+export function agentActor(agent: AgentIdentity): Actor {
   return { type: "agent", id: String(agent._id), name: agent.name };
 }
 
-function isDuplicateKeyError(err: unknown): boolean {
+export function isDuplicateKeyError(err: unknown): boolean {
   return typeof err === "object" && err !== null && (err as { code?: number }).code === 11000;
 }
 
 // People see this message, so only pass on our own (safe, written-by-us) messages.
-function safeErrorMessage(err: unknown): string {
+export function safeErrorMessage(err: unknown): string {
   return err instanceof AppError ? err.message : "The action failed because of an unexpected error.";
 }
 
@@ -61,21 +63,14 @@ function sameRequest(record: ActionRecordDoc, input: ActionRequestInput): Action
   return record;
 }
 
-export async function requestAction(agent: AgentIdentity, input: ActionRequestInput): Promise<ActionRecordDoc> {
+/**
+ * Steps 2 to 4 for one action: is it registered, what are the trusted facts, and what do the rules say? It records
+ * nothing and runs nothing, but it does hold daily-limit room: whoever calls it must save or release `reservations`.
+ */
+export async function checkRequest(agent: AgentIdentity, input: Pick<ActionRequestInput, "action" | "params" | "onBehalfOf">) {
   const workspaceId = agent.workspaceId as Types.ObjectId;
   const currency = await getWorkspaceCurrency(workspaceId);
   const ctx: ActionContext = { workspaceId, currency };
-
-  // 1. Idempotency: a retried request (network blip, agent loop) must not act twice.
-  const existing = await ActionRecord.findOne({
-    workspaceId,
-    agentId: agent._id,
-    idempotencyKey: input.idempotencyKey,
-  }).lean<ActionRecordDoc>();
-  if (existing) return sameRequest(existing, input);
-
-  // The emergency stop: a paused agent cannot start anything new, whichever door it came through.
-  await assertAgentMayAct(agent, input.onBehalfOf);
 
   // 2. Only registered actions with valid params.
   let definition;
@@ -89,6 +84,7 @@ export async function requestAction(agent: AgentIdentity, input: ActionRequestIn
       onBehalfOf: input.onBehalfOf,
       summary: `Blocked an attempt to use an unregistered action ("${String(input.action).slice(0, 60)}")`,
     });
+    await stopAfterRefusals(agent);
     throw err;
   }
 
@@ -121,6 +117,26 @@ export async function requestAction(agent: AgentIdentity, input: ActionRequestIn
         context,
       }),
   });
+  return { definition, params, prepared, evaluation, reservations };
+}
+
+export async function requestAction(agent: AgentIdentity, input: ActionRequestInput): Promise<ActionRecordDoc> {
+  const workspaceId = agent.workspaceId as Types.ObjectId;
+
+  // 1. Idempotency: a retried request (network blip, agent loop) must not act twice.
+  const existing = await ActionRecord.findOne({
+    workspaceId,
+    agentId: agent._id,
+    idempotencyKey: input.idempotencyKey,
+  }).lean<ActionRecordDoc>();
+  if (existing) return sameRequest(existing, input);
+
+  // The safety stop: too many requests in a short time look like a runaway loop, so the agent is paused here.
+  await stopIfTooBusy(agent);
+  // The emergency stop: a paused agent cannot start anything new, whichever door it came through.
+  await assertAgentMayAct(agent, input.onBehalfOf);
+
+  const { definition, params, prepared, evaluation, reservations } = await checkRequest(agent, input);
 
   const initialStatus: ActionStatus =
     evaluation.decision === "allow" ? "executing" : evaluation.decision === "deny" ? "denied" : "pending_approval";
@@ -183,6 +199,7 @@ export async function requestAction(agent: AgentIdentity, input: ActionRequestIn
       onBehalfOf: input.onBehalfOf,
       summary: `Refused: ${evaluation.reasons.join(" ")}`,
     });
+    await stopAfterRefusals(agent);
     return record.toObject() as ActionRecordDoc;
   }
 
@@ -214,6 +231,27 @@ function settleExecution(record: Pick<ActionRecordDoc, "_id" | "workspaceId">, c
   ).lean<ActionRecordDoc>();
 }
 
+// Time can pass between the decision and the run: a person approves later, or an earlier step of the same plan changes
+// the booking. The approval was for the amount they saw, so a different amount stops the action instead of running.
+async function assertAmountsUnchanged(definition: ActionDefinition, record: ActionRecordDoc) {
+  const fields = definition.moneyFields.facts;
+  if (fields.length === 0 || (!record.approvedBy && !record.plan)) return;
+  const { workspaceId, facts } = record;
+  const currency = await getWorkspaceCurrency(workspaceId as Types.ObjectId);
+  const now = (await definition.prepare(record.params, { workspaceId: workspaceId as Types.ObjectId, currency })).facts;
+  const changed = fields.find((field) => typeof facts?.[field] === "number" && facts[field] !== now[field]);
+  if (!changed) return;
+  const [before, after] = [facts[changed], now[changed]].map((amount) => formatMoney(Number(amount), currency));
+  throw new ConflictError(`The amount changed after this was decided: it was ${before} and is now ${after}. Nothing was done.`);
+}
+
+/** Runs one step of a plan that has been decided. Like any action, it ends as "done" or "failed" and never throws for a failed action. */
+export async function runPlanStep(actionId: Types.ObjectId, workspaceId: Types.ObjectId, actor: Actor) {
+  const claimed = await ActionRecord.updateOne({ _id: actionId, workspaceId, status: "planned" }, { $set: { status: "executing" } });
+  if (!claimed.modifiedCount) throw new ConflictError("This step is not ready to run.");
+  return executeAction(actionId, workspaceId, actor);
+}
+
 /**
  * Runs an action that is already in the "executing" state. Saves the
  * before-snapshot first, so undo always has what it needs.
@@ -227,6 +265,7 @@ async function executeAction(actionId: Types.ObjectId, workspaceId: Types.Object
   const latest = () => ActionRecord.findOne({ _id: actionId, workspaceId }).lean<ActionRecordDoc>() as Promise<ActionRecordDoc>;
 
   try {
+    await assertAmountsUnchanged(definition, record);
     if (definition.snapshot) {
       const beforeSnapshot = await definition.snapshot(record.params, ctx);
       const saved = await ActionRecord.updateOne({ _id: record._id, workspaceId, status: "executing" }, { $set: { beforeSnapshot } });
@@ -263,11 +302,14 @@ async function executeAction(actionId: Types.ObjectId, workspaceId: Types.Object
   }
 }
 
+const PART_OF_PLAN_MESSAGE = "This is one step of a plan. Steps are decided and undone together, so open the plan instead.";
+
 // A decision that missed: say why. A request that is overdue but not yet swept is expired right here,
 // so nobody can approve it in the gap between its deadline and the next sweep.
 async function explainMissedDecision(workspaceId: Types.ObjectId, actionId: string) {
-  const current = await ActionRecord.findOne({ _id: actionId, workspaceId }).select("_id workspaceId status").lean();
+  const current = await ActionRecord.findOne({ _id: actionId, workspaceId }).select("_id workspaceId status plan").lean();
   if (!current) return new NotFoundError("That action was not found.");
+  if (current.plan) return new ConflictError(PART_OF_PLAN_MESSAGE);
   const expired = current.status === "expired" || (current.status === "pending_approval" && Boolean(await expireAction(current)));
   return new ConflictError(expired ? EXPIRED_MESSAGE : "This action was already approved or rejected.");
 }
@@ -333,13 +375,19 @@ export async function rejectAction(workspaceId: Types.ObjectId, actionId: string
 export async function undoAction(workspaceId: Types.ObjectId, actionId: string, user: Actor) {
   const current = await ActionRecord.findOne({ _id: actionId, workspaceId }).lean<ActionRecordDoc>();
   if (!current) throw new NotFoundError("That action was not found.");
+  if (current.plan) throw new ConflictError(PART_OF_PLAN_MESSAGE);
+  return undoRecord(current, user);
+}
 
+/** The undo itself. People come in through undoAction; a plan puts its own steps back through here (see plan.service). */
+export async function undoRecord(current: ActionRecordDoc, user: Actor) {
+  const workspaceId = current.workspaceId as Types.ObjectId;
   const definition = getActionDefinition(current.action);
   if (!definition.undo) throw new ConflictError("This action is permanent and cannot be undone.");
 
   // Only one request can move "done" -> "undoing"; a double-click finds nothing to update.
   const record = await ActionRecord.findOneAndUpdate(
-    { _id: actionId, workspaceId, status: "done" },
+    { _id: current._id, workspaceId, status: "done" },
     { $set: { status: "undoing" } },
     { new: true }
   );
@@ -403,8 +451,11 @@ export async function getAction(workspaceId: Types.ObjectId, actionId: string) {
   return record;
 }
 
+// What is waiting for a person: single actions and whole plans.
 export async function countPendingApprovals(workspaceId: Types.ObjectId) {
-  return ActionRecord.countDocuments({ workspaceId, status: "pending_approval" });
+  const waiting = { workspaceId, status: "pending_approval" as const };
+  const [actions, plans] = await Promise.all([ActionRecord.countDocuments(waiting), ActionPlan.countDocuments(waiting)]);
+  return actions + plans;
 }
 
 // What people and agents get back. The before-snapshot stays server-side.
@@ -430,7 +481,8 @@ export function toActionDto(record: ActionRecordDoc) {
     decisionReasons: record.decisionReasons,
     irreversible: record.irreversible,
     status: record.status,
-    canUndo: record.status === "done" && Boolean(definition?.undo),
+    canUndo: record.status === "done" && Boolean(definition?.undo) && !record.plan, // a plan is undone as a whole
+    plan: record.plan ? { id: String(record.plan.id), step: record.plan.step, of: record.plan.of, title: record.plan.title } : undefined,
     guidedDemo: record.demoJourney === GUIDED_BOOKING_JOURNEY,
     result: record.result,
     errorMessage: record.errorMessage,
@@ -460,6 +512,8 @@ export function toAgentResponse(record: ActionRecordDoc, currency = DEFAULT_CURR
     undone: "This action was undone by a person.",
     executing: "Running.",
     undoing: "Being undone.",
+    planned: "Part of a plan that has not run yet.",
+    skipped: "Not run, because the plan it belongs to stopped first.",
   };
   const moneyFields = (() => {
     try {

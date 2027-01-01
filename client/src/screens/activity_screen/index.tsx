@@ -210,6 +210,11 @@ export const ActivityScreen = () => {
                   <time dateTime={item.createdAt}>{formatDateTime(item.createdAt)}</time>
                   <span aria-hidden>/</span>
                   <span>{item.agentName}</span>
+                  {item.plan && (
+                    <span className="rounded-full bg-brand-tint px-2 py-0.5 font-medium text-brand">
+                      Step {item.plan.step} of {item.plan.of}: {item.plan.title}
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 font-serif text-lg leading-snug text-ink hover:text-brand">{item.summary}</p>
                 {item.status === "denied" && item.decisionReasons[0] && (

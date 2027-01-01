@@ -41,7 +41,8 @@ try {
     const errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      // The browser also logs a refused request (403), and a paused agent is refused on purpose below.
+      if (message.type() === "error" && !message.text().includes("status of 403")) errors.push(message.text());
     });
     const dir = "checks/screenshots/" + name;
     await mkdir(dir, { recursive: true });
@@ -85,8 +86,57 @@ try {
     await page.screenshot({ path: dir + "/history.png", fullPage: true });
     await page.reload();
     await page.getByRole("dialog", { name: "Action details" }).waitFor();
+    const noOverflow = async (where) => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), where + ": no sideways overflow");
+
+    // A plan: three steps, one approval. Then a plan that fails halfway and is put back by itself.
+    await page.goto(url + "/playground");
+    await page.getByRole("button", { name: "Run: Send a plan: three steps, one approval" }).click();
+    await page.getByText("Nothing has run yet.").waitFor();
+    await page.getByRole("button", { name: "Run: Send a plan that goes wrong halfway" }).click();
+    await page.getByText("Stopped and put back").waitFor();
+    await page.getByText(/Step 3 did not work: Booking BK-1007 is already cancelled/).waitFor();
+    await noOverflow("Try an agent");
+    await page.getByText("Stopped and put back").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: dir + "/plan-put-back.png" });
+    await page.goto(url + "/approvals");
+    await page.getByRole("button", { name: "Approve all 3 steps" }).waitFor();
+    await noOverflow("Approvals");
+    await page.screenshot({ path: dir + "/plan-waiting.png", fullPage: true });
+    await page.getByRole("button", { name: "Approve all 3 steps" }).click();
+    await page.getByText("Nothing is waiting for you.").waitFor();
+    await page.goto(url + "/activity");
+    await page.getByRole("button", { name: /Open details: Move booking BK-1003/ }).click();
+    await page.getByRole("button", { name: "Undo the whole plan" }).waitFor();
+    await page.screenshot({ path: dir + "/plan-done.png" });
+    await page.getByRole("button", { name: "Undo the whole plan" }).click();
+    await page.getByRole("button", { name: "Yes, undo the plan" }).click();
+    await page.getByRole("dialog", { name: "Action details" }).getByText("Undone", { exact: true }).first().waitFor();
+
+    // The safety stop: five refused requests in a row, and the agent is paused. An admin can see why.
+    await page.goto(url + "/playground");
+    for (let i = 1; i <= 5; i++) {
+      await page.getByRole("button", { name: "Run: Give a 40% discount" }).click();
+      await page.getByText("Blocked by a rule").nth(i - 1).waitFor();
+    }
+    await page.getByRole("button", { name: "Run: Cancel a small booking" }).click();
+    await page.getByText(/was paused by the safety stop/).waitFor();
+    if (name === "phone") await page.getByRole("button", { name: "Open menu" }).click();
+    await page.getByRole("button", { name: /Sign out/ }).first().click();
+    await page.getByRole("button", { name: /Meera Nair, Admin/ }).click();
+    await page.getByRole("button", { name: /Meera Nair, Admin/ }).waitFor({ state: "detached" });
+    await page.goto(url + "/agents");
+    await page.getByText(/Paused by Safety stop/).waitFor();
+    await noOverflow("Agents");
+    await page.screenshot({ path: dir + "/safety-stop.png" });
+    await page.getByRole("button", { name: "Resume Playground Agent" }).click();
+    await page.getByRole("button", { name: "Pause Playground Agent" }).waitFor();
+    await page.goto(url + "/rules");
+    await page.getByRole("checkbox", { name: "Use the safety stop" }).waitFor();
+    await noOverflow("Rules");
+    await page.screenshot({ path: dir + "/safety-stop-setting.png" });
+
     assert.deepEqual(errors, [], "No browser errors");
-    console.log(name + ": booking, approval, cancellation, undo, history and deep-link refresh passed");
+    console.log(name + ": booking, approval, cancellation, undo, history, deep-link refresh, plans and the safety stop passed");
     await context.close();
   }
 } finally {

@@ -2,7 +2,7 @@ import { ButtonHTMLAttributes, ReactNode } from "react";
 import { Copy, Loader2, X } from "lucide-react";
 import { STATUS_META } from "utils/helper_functions/format";
 import { showToast, useToastStore } from "utils/store/toastStore";
-import { ActionStatus } from "utils/types";
+import { ActionStatus, PlanStatus } from "utils/types";
 
 // Shared building blocks, like components/display_components in the NueAssist UI.
 
@@ -58,7 +58,7 @@ const TONE_STYLES = {
   neutral: "bg-ink/5 text-ink-soft",
 };
 
-export const DisplayStatusBadge = ({ status }: { status: ActionStatus }) => {
+export const DisplayStatusBadge = ({ status }: { status: ActionStatus | PlanStatus }) => {
   const meta = STATUS_META[status];
   return (
     <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONE_STYLES[meta.tone]}`}>
