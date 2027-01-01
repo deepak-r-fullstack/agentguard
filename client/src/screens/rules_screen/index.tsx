@@ -187,6 +187,7 @@ export const RulesScreen = () => {
           <RuleEditor
             key={editor.mode === "edit" ? editor.policy.id : JSON.stringify(editor.initial || {})}
             catalog={actions}
+            policyId={editor.mode === "edit" ? editor.policy.id : undefined}
             initial={editor.mode === "edit" ? editor.policy : editor.initial}
             issues={editor.mode === "new" ? editor.issues : []}
             saving={save.isPending}

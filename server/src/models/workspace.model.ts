@@ -12,9 +12,13 @@ const workspaceSchema = new Schema(
     slackChannelId: { type: String, default: "", trim: true },
     // How long a request may wait for a person before it expires. Admins change it on the Rules screen.
     approvalExpiryHours: { type: Number, default: DEFAULT_APPROVAL_EXPIRY_HOURS },
+    // Only for a demo visitor's own practice company: the slug of the demo company it was copied from, and when it is deleted.
+    demoOf: { type: String },
+    demoExpiresAt: { type: Date },
   },
   { timestamps: true }
 );
+workspaceSchema.index({ demoExpiresAt: 1 }, { sparse: true });
 
 export type WorkspaceDoc = InferSchemaType<typeof workspaceSchema>;
 export const Workspace = model("Workspace", workspaceSchema);

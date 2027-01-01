@@ -116,7 +116,11 @@ export function useCompanyData() {
 }
 
 export function useAgents() {
-  return useQuery({ queryKey: queryKeys.agents, queryFn: () => agentService.list().then((response) => response.data) });
+  return useQuery({
+    queryKey: queryKeys.agents,
+    queryFn: () => agentService.list().then((response) => response.data),
+    refetchInterval: LIVE_REFRESH_MS, // shows a paused agent that is still trying
+  });
 }
 
 export function useTeam() {
@@ -132,7 +136,7 @@ export function useConnections() {
 function useRefreshEverything() {
   const queryClient = useQueryClient();
   return () => {
-    ["actions", "action", "actions-stats", "audit", "company", "policies", "guided-recording"].forEach((key) =>
+    ["actions", "action", "actions-stats", "audit", "company", "policies", "agents", "guided-recording"].forEach((key) =>
       queryClient.invalidateQueries({ queryKey: [key] })
     );
   };
@@ -185,6 +189,13 @@ export function useDeletePolicy() {
   });
 }
 
+export function useTestPolicy() {
+  return useMutation({
+    mutationFn: policyService.test,
+    onError: (error) => showToast(getErrorMessage(error), "error"),
+  });
+}
+
 export function useDraftPolicy() {
   return useMutation({
     mutationFn: (text: string) => policyService.draft(text),
@@ -227,6 +238,23 @@ export function useRotateAgentKey() {
     mutationFn: (id: string) => agentService.rotateKey(id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.agents }),
     onError: (error) => showToast(getErrorMessage(error), "error"),
+  });
+}
+
+// The emergency stop and its opposite. Both are written to the audit log.
+export function useSetAgentPaused() {
+  const queryClient = useQueryClient();
+  const refresh = () => ["agents", "audit"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+  return useMutation({
+    mutationFn: (input: { id: string; paused: boolean }) => (input.paused ? agentService.pause(input.id) : agentService.resume(input.id)),
+    onSuccess: (response) => {
+      showToast(response.message);
+      refresh();
+    },
+    onError: (error) => {
+      showToast(getErrorMessage(error), "error");
+      refresh();
+    },
   });
 }
 

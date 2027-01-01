@@ -170,7 +170,10 @@ const rescheduleBooking: ActionDefinition<RescheduleBookingParams, RescheduleSna
   description: "Moves a confirmed booking to a new start date.",
   irreversible: false,
   paramsSchema: rescheduleBookingParams,
-  exampleParams: { bookingCode: "BK-1002", newStartDate: "2026-12-20" },
+  // A getter, so the example date is always in the future.
+  get exampleParams() {
+    return { bookingCode: "BK-1002", newStartDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10) };
+  },
   moneyFields: { facts: ["amount"], result: [] },
   ruleFields: [
     { path: "facts.amount", label: "Booking amount (₹)", type: "number" },

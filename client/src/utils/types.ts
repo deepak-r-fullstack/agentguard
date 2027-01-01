@@ -20,6 +20,8 @@ export interface SessionUser {
   role: UserRole;
   workspaceId: string;
   workspaceName: string;
+  // True for a demo visitor in their own practice company (older sessions do not have it).
+  practiceCopy?: boolean;
 }
 
 export interface ApiEnvelope<T> {
@@ -123,6 +125,17 @@ export interface RuleDraft {
   issues: string[];
 }
 
+// What "Test this rule" found: the same past requests, decided with and without the rule.
+export interface RuleTestResult {
+  days: number;
+  checked: number;
+  limited: boolean;
+  matched: number;
+  changed: number;
+  outcomes: { before: Record<Decision, number>; after: Record<Decision, number> };
+  examples: { id: string; summary: string; agentName: string; createdAt: string; before: Decision; after: Decision }[];
+}
+
 export interface AuditEvent {
   id: string;
   type: string;
@@ -170,7 +183,10 @@ export interface AgentSummary {
   name: string;
   description: string;
   apiKeyPreview: string;
-  active: boolean;
+  active: boolean; // false = paused
+  pausedBy: string;
+  pausedAt?: string;
+  blockedWhilePaused: number;
 }
 
 export interface TeamMember {

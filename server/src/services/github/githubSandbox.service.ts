@@ -32,8 +32,8 @@ export function isGitHubSandboxConfigured() {
 async function assertSandbox(ctx: ActionContext) {
   if (!isGitHubSandboxConfigured()) throw new ServiceUnavailableError("The GitHub sandbox is not connected. It is disabled on public demo servers.");
   if (String(ctx.workspaceId) !== env.GITHUB_SANDBOX_WORKSPACE_ID) throw new ForbiddenError("This company cannot use the GitHub sandbox.");
-  const workspace = await Workspace.findById(ctx.workspaceId).select("slug").lean();
-  if (!workspace || ["acme-travels", "globex-holidays"].includes(workspace.slug))
+  const workspace = await Workspace.findById(ctx.workspaceId).select("slug demoOf").lean();
+  if (!workspace || workspace.demoOf || ["acme-travels", "globex-holidays"].includes(workspace.slug))
     throw new ForbiddenError("Public demo companies cannot use the GitHub sandbox.");
 }
 

@@ -22,7 +22,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/company", label: "Company data", icon: Building2 },
   { to: "/audit", label: "Audit log", icon: ScrollText },
   { to: "/team", label: "Team", icon: Users, roles: ["admin"] },
-  { to: "/agents", label: "Agent keys", icon: KeyRound, roles: ["admin"] },
+  { to: "/agents", label: "Agents", icon: KeyRound, roles: ["admin"] },
   { to: "/connections", label: "Connections", icon: Plug, roles: ["admin"] },
 ];
 
@@ -67,6 +67,7 @@ export const AppLayout = () => {
       <p className="text-xs text-ink-faint">
         {ROLE_LABEL[user.role]} at {user.workspaceName}
       </p>
+      {user.practiceCopy && <p className="text-xs text-ink-faint">Your own practice company</p>}
       <button
         type="button"
         onClick={signOut}

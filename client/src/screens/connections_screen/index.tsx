@@ -62,7 +62,7 @@ export const ConnectionsScreen = () => {
 
         <h3 className="mt-5 font-semibold">2. Get a key for the agent</h3>
         <p className="mt-1 text-ink-soft">
-          Open <strong>Agent keys</strong> in the menu and create a key. Copy it right away, because it is only shown once.
+          Open <strong>Agents</strong> in the menu and create a key. Copy it right away, because it is only shown once.
         </p>
 
         <h3 className="mt-5 font-semibold">3. Add AgentGuard to your AI tool</h3>

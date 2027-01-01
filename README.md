@@ -51,9 +51,19 @@ Open [/walkthrough](https://agentguard.sritaraksolutions.in/walkthrough) and sig
 5. **Watch the recording:** "View recording" opens that exact journey in AgentReplay (when recording is configured).
 6. **Undo it:** here, or from the action AgentReplay links back to.
 
-- **Each attempt has its own booking.** Starting one never resets other visitors' data. Company rules and daily limits remain shared, so the page explains denied or interrupted requests. Practice creation is limited to ten attempts per IP per hour.
+- **Each attempt has its own booking,** inside the visitor's [own practice company](#every-visitor-gets-their-own-practice-company), so other visitors' rules and limits never get in the way. Practice creation is limited to ten attempts per IP per hour.
 - **Repeated clicks are safe.** Each "Prepare" click sends an attempt id, so a retry returns the same booking. A booking can be asked about only once: the idempotency key is `guided-booking:<booking code>`. Approve and Undo were already atomic.
 - **The journey lives in the address** (`/walkthrough?booking=…&action=…`). A refresh, or signing in again, comes back to the same step.
+
+## Every visitor gets their own practice company
+
+Pressing a demo account of Acme Travels opens a private copy of that company, with its own bookings, rules, daily limits, agents and a week of sample history. One visitor can cancel every booking or delete every rule, and the next visitor still sees a fresh demo.
+
+- **A copy is an ordinary workspace,** so the same checks that keep companies apart keep visitors apart.
+- **The browser keeps a random visitor id** (only its hash is stored). Signing in as the manager and then as the admin leads to the same company. **Start over** on *Try an agent* puts it back to the beginning.
+- **Copies are deleted 48 hours after the last sign-in.** At most 300 exist at once; past that, visitors share the main company instead of being turned away.
+- **Links still work.** A link to a guided-demo action (from an AgentReplay recording) opens the company that action belongs to. Other actions in a copy stay private.
+- **What stays shared:** Sunrise Home Care (ShiftPilot sends its plans there), and the main Acme company, which opens by signing in with an email and password. Slack approvals are set per company, so a channel connected to the main company is not used by the copies.
 
 ## Guided demo recording in AgentReplay
 
@@ -192,7 +202,7 @@ agentguard/
       models/                  Mongoose schemas
     tests/                     Jest + Supertest + in-memory MongoDB
   client/                      React 18 + Vite + Tailwind + React Query + Zustand
-    src/screens/               approvals, activity, rules, playground, company, audit, agent keys
+    src/screens/               approvals, activity, rules, playground, company, audit, agents
 ```
 
 ## Key decisions
@@ -268,21 +278,40 @@ npm test
 
 The first run downloads a MongoDB binary (about 100 MB) for the in-memory database. To use an existing MongoDB instead: `TEST_MONGO_URI=mongodb://127.0.0.1:27017 npm test`.
 
-What is covered (249 tests):
+What is covered (285 tests):
 
 - **Policy engine (pure):** every operator, the strictest rule wins, the safe default, daily limits, failing closed when an amount cannot be measured, irreversible actions, wildcard and disabled rules.
 - **Rule validation:** unknown actions, invented fields, wrong value types.
 - **End to end over HTTP:** auto-run, approval, the split attack, pending requests counting towards limits, cross-company isolation, unregistered actions, an agent sending its own "amount", role checks, separation of duties, idempotent retries, **20 simultaneous Undo clicks undo once**, refusing a stale undo, permanent actions, audit order, CSV formula-injection protection, AI drafting being optional.
 
 - **Reliability (new):** ten simultaneous requests never pass the limit; room given back on reject, undo, failure and expiry (and only once); a counter created mid-day still counts earlier actions; interrupted actions settled once even with six servers running the job; a late finish not overwriting recovery; expiry by sweep and at approval time; `expired` seen by agents over REST and MCP and in Slack; the admin setting; the audit chain (OK, edited, removed, cut off, relinked, per company, 40 simultaneous writes, entries from before the chain, demo reset).
+- **Practice companies (11 tests):** one visitor's bookings, limits and rules never reach another; the same visitor comes back to the same company; simultaneous clicks make one copy; the sample history passes the audit check and can be undone; links, expiry, clean-up and the limit on copies.
+- **Pause agent (6 tests):** stops REST, MCP and approvals at once, resumes, counts attempts, one audit entry per pause, admins of the same company only.
+- **Test a rule (8 tests):** changes, edited rules, stricter rules, daily limits replayed per day and agent, and proof that a test writes nothing.
 - **AgentReplay link (12 tests):** the deep link finds only the signed-in person's own company's action (another company's, made-up and malformed ids all say not found); recording is off and the package untouched without a key; with a key, one run with an AI step and a linked step per action (done, waiting, refused, failed); the playground still answers quickly when AgentReplay refuses the connection or never replies; no agent key, header or MCP tool can undo, and a manager still can.
 - **Guided journey with AgentReplay (21 tests):** the complete journey (why approval is needed, approve, a four-step recording linked to the action, available link, Undo restores the booking); rejected and refused journeys; one booking per attempt and one request per booking under simultaneous clicks; approve, record and undo exactly once; AgentReplay down, slow or unreachable (pending, then unavailable, and a late arrival still becomes available); a run linked to another action is never offered; recording off; recovery after a missed recording (also with simultaneous checks); expired requests; sign-in, roles, other companies, non-practice bookings and demo mode off. The SDK key never reaches the browser.
 - **MCP (20 tests):** initialize, tools/list (names, hints, input shape), an allowed call, one that needs approval and then completes, a denied one, idempotent retries (also across MCP and REST), `Authorization: Bearer` and `x-agent-key`, unknown fields refused, agents seeing only their own actions, unexpected errors hidden from the agent.
 - **Slack (29 tests, Slack faked by mocking `fetch`):** signature accepted or rejected (wrong secret, changed body, stale timestamp), the approval message and its buttons, Slack down never failing the agent, the Slack user mapped by email, roles, same company and channel, separation of duties, two clicks at once, web decisions updating the message, the Connections settings, and channel changes in the audit log.
 
+## Pause an agent (emergency stop)
+
+On the **Agents** page an admin can pause an agent with one click. From its next request on, every new action is refused over REST, MCP and the playground, whatever the rules say. Its waiting requests cannot be approved until someone resumes it, but they can be rejected. It can still read the status of earlier actions.
+
+- The page shows who paused it, when, and how many times it has tried to act since. The audit log gets one entry per pause, not one per attempt, so an agent stuck in a loop cannot flood it.
+- An action that was already running when Pause was pressed is allowed to finish. Use Undo for it.
+- API (admin only): `POST /api/agents/:id/pause`, `POST /api/agents/:id/resume`.
+
+## Test a rule before saving it
+
+**Test this rule** in the rule editor runs the company's requests from the last 7 days through the same policy engine twice: with today's rules, and with the new rule added (or with the edited rule in place of the saved one). It answers in a sentence, such as "This rule would change 4 of the last 8 requests", and lists them. Nothing is saved, run or counted towards a limit.
+
+- Daily limits are replayed in order, per day and per agent.
+- It is an estimate: it uses the facts as they were at the time, and cannot know what an agent would have done next if it had been stopped.
+- API (admin only): `POST /api/policies/test` with `{ policy, policyId?, days? }`.
+
 ## Connect your own agent
 
-Any agent, in any language, calls one endpoint. Create a key on the **Agent keys** page (admins), then:
+Any agent, in any language, calls one endpoint. Create a key on the **Agents** page (admins), then:
 
 ```bash
 curl -X POST http://localhost:5050/api/agent/actions \
@@ -326,7 +355,7 @@ claude mcp add --transport http agentguard https://YOUR-APP/api/mcp \
   --header "Authorization: Bearer agk_..."
 ```
 
-Try it on the live demo: sign in as `admin@acme.test`, open **Agent keys**, create a key for Support Copilot, add the server as above, then ask the agent to "cancel booking BK-1001". It will say the request is waiting; approve it on the **Approvals** page.
+Try it on the live demo: press **Meera Nair, Admin**, open **Agents**, create a key for Support Copilot, add the server as above, then ask the agent to "cancel booking BK-1001". It will say the request is waiting; approve it on the **Approvals** page.
 
 ## Team (admins)
 

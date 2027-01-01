@@ -5,14 +5,29 @@ import { successResponseWithData } from "../helpers/response";
 import { getRequestUser, userActor } from "../middlewares/auth.middleware";
 import { Agent, AgentDoc } from "../models/agent.model";
 import { Booking, Customer, Outbox } from "../models/demo.model";
-import { NotFoundError, ServiceUnavailableError } from "../helpers/errors";
+import { ForbiddenError, NotFoundError, ServiceUnavailableError } from "../helpers/errors";
 import { getAction, requestAction, toActionDto } from "../services/actions/guard.service";
 import { describeGuidedRecording, GUIDED_BOOKING_JOURNEY, recordGuidedJourney } from "../services/replay/guidedJourney.service";
 import { PLAYGROUND_AGENT_NAME, resetWorkspaceDemoData } from "../services/demo/demo.service";
+import { PRACTICE_ACCOUNTS, signInToPracticeCopy } from "../services/demo/practiceCopy.service";
 import { planActionsFromInstruction } from "../services/llm/agentPlanner.service";
 import { Workspace } from "../models/workspace.model";
 import { isAgentReplayConfigured, startPlaygroundRecording } from "../services/replay/agentReplay.service";
 import { AppError } from "../helpers/errors";
+
+export const practiceSignInSchema = z.object({
+  email: z.enum(PRACTICE_ACCOUNTS),
+  // A random id the browser makes once and keeps. It is the only way back to the visitor's own practice company.
+  visitorId: z.string().trim().uuid(),
+  // When the visitor followed a link to one action (for example from an AgentReplay recording).
+  actionId: z.string().trim().regex(/^[a-f\d]{24}$/i).optional(),
+});
+
+// "Try the demo": signs a visitor in to their own practice copy of the demo company.
+export async function practiceSignIn(_req: Request, res: Response) {
+  const session = await signInToPracticeCopy(res.locals.body as z.infer<typeof practiceSignInSchema>);
+  return successResponseWithData(res, "Signed in.", session);
+}
 
 export const playgroundActionSchema = z.object({
   action: z.string().trim().min(1).max(100),
@@ -27,7 +42,7 @@ export const playgroundChatSchema = z.object({
 });
 
 async function getPlaygroundAgent(workspaceId: unknown): Promise<AgentDoc> {
-  const agent = await Agent.findOne({ workspaceId, name: PLAYGROUND_AGENT_NAME, active: true }).lean<AgentDoc>();
+  const agent = await Agent.findOne({ workspaceId, name: PLAYGROUND_AGENT_NAME }).lean<AgentDoc>();
   if (!agent) throw new NotFoundError("This workspace has no playground agent. Run the seed script.");
   return agent;
 }
@@ -70,6 +85,8 @@ export async function getCompanyData(_req: Request, res: Response) {
 
 export async function resetDemo(_req: Request, res: Response) {
   const user = getRequestUser(res);
+  // The main demo company is shared, so only its admin may reset it. In a visitor's own practice company, a manager may too.
+  if (user.role !== "admin" && !(await Workspace.exists({ _id: user.workspaceId, demoOf: { $exists: true } }))) throw new ForbiddenError();
   const done = await resetWorkspaceDemoData(user.workspaceId, userActor(user));
   if (!done) throw new NotFoundError("This workspace has no demo data to reset.");
   return successResponseWithData(res, "Demo data is back to the start.", { reset: true });
@@ -158,7 +175,7 @@ function isDuplicateKeyError(err: unknown) {
 export async function startWalkthrough(_req: Request, res: Response) {
   const user = getRequestUser(res);
   const { attemptId } = (res.locals.body || {}) as z.infer<typeof startWalkthroughSchema>;
-  const workspace = await Workspace.findOne({ _id: user.workspaceId, slug: "acme-travels" }).lean();
+  const workspace = await Workspace.findOne({ _id: user.workspaceId, $or: [{ slug: "acme-travels" }, { demoOf: "acme-travels" }] }).lean();
   if (!workspace) throw new NotFoundError("Use an Acme demo manager account for this walkthrough.");
   const customer = await Customer.findOne({ workspaceId: user.workspaceId, code: "CU-101" }).lean();
   if (!customer) throw new NotFoundError("Practice data is being reset. Please try again shortly.");

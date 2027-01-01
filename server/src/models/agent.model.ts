@@ -9,7 +9,11 @@ const agentSchema = new Schema(
     description: { type: String, default: "" },
     apiKeyHash: { type: String, required: true, unique: true, select: false },
     apiKeyPreview: { type: String, required: true }, // e.g. "agk_3f9c…" so people can tell keys apart
+    // false = paused: the key still works for reading, but every new action is refused (see agentPause.service).
     active: { type: Boolean, default: true },
+    pausedBy: { type: String, default: "" },
+    pausedAt: { type: Date },
+    blockedWhilePaused: { type: Number, default: 0 }, // how many times it tried to act since it was paused
   },
   { timestamps: true }
 );

@@ -86,6 +86,13 @@ router.post(
   asyncHandler(policiesController.draftPolicy)
 );
 router.post(
+  "/policies/test",
+  authenticateUser,
+  authorizeRoles("admin"),
+  validateRequest(policiesController.testPolicySchema),
+  asyncHandler(policiesController.testPolicy)
+);
+router.post(
   "/policies",
   authenticateUser,
   authorizeRoles("admin"),
@@ -130,6 +137,8 @@ router.put(
 // ---------- people: agent keys ----------
 router.get("/agents", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.getAgents));
 router.post("/agents/:id/rotate-key", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.rotateKey));
+router.post("/agents/:id/pause", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.pause));
+router.post("/agents/:id/resume", authenticateUser, authorizeRoles("admin"), asyncHandler(agentsController.resume));
 
 // ---------- people: team (admin adds and manages people, no database needed) ----------
 router.get("/team", authenticateUser, authorizeRoles("admin"), asyncHandler(teamController.getTeam));
@@ -169,6 +178,7 @@ router.post(
 );
 
 // ---------- demo ----------
+router.post("/demo/session", demoOnly, loginLimiter, validateRequest(demoController.practiceSignInSchema), asyncHandler(demoController.practiceSignIn));
 // Separate from agent traffic: limits practice-data creation without slowing ordinary approvals.
 const walkthroughLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: isTest ? 1000 : 10, standardHeaders: true, legacyHeaders: false });
 router.post(
@@ -192,7 +202,7 @@ router.post(
 router.get("/demo/walkthrough/actions/:id/recording", demoOnly, authenticateUser, asyncHandler(demoController.getGuidedRecording));
 router.get("/demo/recording", demoOnly, authenticateUser, asyncHandler(demoController.getRecordingStatus));
 router.get("/demo/company", authenticateUser, asyncHandler(demoController.getCompanyData));
-router.post("/demo/reset", demoOnly, authenticateUser, authorizeRoles("admin"), asyncHandler(demoController.resetDemo));
+router.post("/demo/reset", demoOnly, authenticateUser, authorizeRoles("admin", "manager"), asyncHandler(demoController.resetDemo));
 router.post(
   "/demo/playground/act",
   demoOnly,

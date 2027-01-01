@@ -190,20 +190,25 @@ export const PlaygroundScreen = () => {
         title="Try an agent"
         description="Send actions as a demo AI agent and watch AgentGuard decide. Everything here uses the same checks as a real agent."
         actions={
-          user?.role === "admin" && (
+          (user?.role === "admin" || user?.practiceCopy) && (
             <DisplayButton
               variant="ghost"
               icon={<RotateCw className="h-4 w-4" aria-hidden />}
               loading={reset.isPending}
               onClick={() => reset.mutate(undefined, { onSuccess: () => setLog([]) })}
             >
-              Reset demo data
+              {user?.practiceCopy ? "Start over" : "Reset demo data"}
             </DisplayButton>
           )
         }
       />
 
       <p className="mb-6 text-sm"><Link to="/walkthrough" className="font-semibold text-brand underline">Start the guided approval and undo walkthrough →</Link></p>
+      {user?.practiceCopy && (
+        <p className="mb-6 max-w-2xl text-sm text-ink-soft">
+          This is your own practice company. If a booking was already used, press <strong>Start over</strong> and everything goes back to the beginning.
+        </p>
+      )}
       <div className="mb-6 max-w-sm">
         <label htmlFor="on-behalf" className="field-label">
           The agent is working for
